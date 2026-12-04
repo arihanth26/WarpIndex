@@ -64,7 +64,14 @@ jobs:
           python-version: "3.12"
       - name: Build and install the wheel (CPU)
         run: python -m pip install ".[test]"
-
+      - name: Pytest against the installed (compiled) package
+        # WARPINDEX_TEST_INSTALLED=1 stops tests/conftest.py from putting the
+        # in-tree python/ directory (which has no compiled module) first on sys.path.
+        env:
+          WARPINDEX_TEST_INSTALLED: "1"
+        run: |
+          python -c "import warpindex; assert warpindex.native_available(), 'extension missing'; print(warpindex.FlatIndex(4))"
+          python -m pytest -rs tests
 
   format:
     runs-on: ubuntu-24.04
