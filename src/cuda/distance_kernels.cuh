@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+//
+// Naive FP32 distance / similarity kernels (internal).
+//
+// STATUS: experimentally unvalidated — not yet compiled or executed on GPU
+// hardware. See docs/DEVELOPMENT_STATUS.md and
+// docs/architecture/CUDA_KERNEL_DESIGN.md.
+#pragma once
+
+#include <cuda_runtime_api.h>
+
+#include <cstdint>
+
+#include "warpindex/types.hpp"
+
+namespace warpindex::cuda {
+
+/// Launch parameters for the naive kernels.
+struct DistanceLaunchConfig {
+  int block_size = 256;  ///< Threads per block; positive multiple of 32, <= 1024.
+};
+
+/// Arguments of the flat score kernels. All pointers are device pointers.
+///
+///   base         (n x d) database vectors, row-major, insertion order
+///   rank_to_row  (n)     maps rank r (position in ascending-ID order) to a row of `base`
+///   base_norms   (n)     L2 norms of `base` rows, insertion order (cosine only, else null)
+///   queries      (nq x d) query vectors, row-major
+///   query_norms  (nq)    L2 norms of queries (cosine only, else null)
+///   out          (nq x n) out[q * n + r] = score(query q, base row rank_to_row[r])
+///
+/// Writing scores in rank (= ascending ID) order lets the stable Top-K sort
+/// reproduce the "equal score -> smaller ID first" tie-break of the CPU oracle.
+struct FlatScoreArgs {
+  const float* base = nullptr;
+  const std::int32_t* rank_to_row = nullptr;
+  const float* base_norms = nullptr;
+  const float* queries = nullptr;
+  const float* query_norms = nullptr;
+  float* out = nullptr;
+  std::int64_t n = 0;
+  std::int64_t nq = 0;
+  std::int64_t d = 0;
+};
+
+/// Computes out[i] = ||x_i||_2 for each of `rows` rows of `x` (rows x d).
+/// One thread per row.
+void launch_row_norms(const float* x, std::int64_t rows, std::int64_t d, float* out,
+                      const DistanceLaunchConfig& cfg, cudaStream_t stream);
+
+/// Dispatches to the squared-L2 / inner-product / cosine kernel.
+/// Requires nq <= 65535 (grid.y limit); callers tile larger batches.
+void launch_flat_scores(Metric metric, const FlatScoreArgs& args, const DistanceLaunchConfig& cfg,
+                        cudaStream_t stream);
+
+}  // namespace warpindex::cuda

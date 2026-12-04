@@ -1,0 +1,29 @@
+# Smoke profile: seconds on a laptop CPU. Checks that the pipeline works end
+# to end (data generation, backends, recall, JSON/CSV output). Its numbers are
+# NOT performance results and must not be reported as such.
+profile: smoke
+description: Tiny end-to-end plumbing check (CPU-safe).
+limits:
+  max_host_memory_gb: 2
+  max_experiments: 64
+  recall_queries: 64          # queries scored against the float64 oracle
+defaults:
+  seed: 1234
+  precision: fp32
+  num_queries: 64
+  warmup_iterations: 1
+  repetitions: 2
+  base_distribution: uniform
+  query_distribution: near
+  similarity: 0.9
+backends:
+  numpy-flat: cpu
+  warpindex-flat-cpu: cpu
+  warpindex-flat-cuda: "cuda:0"   # recorded as unavailable without a CUDA build/GPU
+sweeps:
+  - name: smoke
+    dataset_sizes: [10000]
+    dimensions: [128]
+    metrics: [l2, inner_product, cosine]
+    batch_sizes: [1, 32]
+    top_k: [10]

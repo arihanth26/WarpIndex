@@ -1,0 +1,189 @@
+# WarpIndex
+
+**A GPU-native vector search and retrieval engine, written in CUDA C++.**
+
+WarpIndex is a research-oriented retrieval engine for exact and approximate nearest-neighbour
+search over embedding vectors. The long-term goal is to improve throughput, tail latency, GPU
+memory efficiency and multi-GPU scalability at high recall. To get there it plans native CUDA
+kernels, fused similarity + Top-K selection, IVF indexing, a GPU/CPU/NVMe memory hierarchy,
+adaptive caching and query-adaptive search budgets.
+
+> **Project status: Phase 0 (foundation).** The CPU path is implemented and tested.
+> The CUDA code is written but **experimentally unvalidated**: it has not yet been
+> compiled with `nvcc` or run on a GPU. **No performance results exist yet**, and none are
+> claimed here. See [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md).
+
+## Why
+
+Vector retrieval sits on the critical path of RAG, recommendation and semantic search.
+GPU libraries such as FAISS and NVIDIA cuVS are strong at fixed, fully GPU-resident
+workloads. Real deployments add pressure they handle less directly: indexes larger than GPU
+memory, skewed and shifting query distributions, per-query difficulty, metadata filters, and
+several GPUs. WarpIndex is built to study these trade-offs from the kernel level up, with
+measurement infrastructure that treats correctness, reproducibility and fair baselines as
+requirements.
+
+## Architecture
+
+```text
+Python  warpindex.FlatIndex ─ pybind11 ─┐
+C++     Index / IndexConfig / SearchParams / SearchResult (CUDA-free public headers)
+        make_flat_index(device) ──► CpuFlatIndex   (float64 reference, oracle)
+                                └─► GpuFlatIndex   (naive FP32 kernels + CUB Top-K)   [unvalidated]
+        shared: validation · ID registry · vector store · RAII CUDA buffers/streams/events
+Bench   synthetic workloads · baselines (NumPy, FAISS*) · runner · JSON/CSV schema · HTML report
+Ops     PACE ICE SLURM templates · Nsight Systems/Compute wrappers · GPU/CPU monitors
+```
+
+Details: [System architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) ·
+[Index contract](docs/architecture/INDEX_INTERFACE.md) ·
+[CUDA kernel design](docs/architecture/CUDA_KERNEL_DESIGN.md) ·
+[Memory management](docs/architecture/MEMORY_MANAGEMENT.md)
+
+## Current implementation status
+
+| Component | Status |
+|---|---|
+| CMake build (CPU-only and CUDA, presets, optional tests/Python/benchmarks) | ✅ implemented; CPU configurations built and tested |
+| Core API: metrics (L2, IP, cosine), IDs, Top-K, tie-break, padding, validation | ✅ implemented, tested |
+| CPU exact-search reference index | ✅ implemented, tested (incl. ASan/UBSan) |
+| NumPy reference + C++ ↔ NumPy cross-validation | ✅ implemented, tested |
+| CUDA naive distance kernels, RAII device buffers, CUB Top-K, GPU flat index | ⚠️ written, host code syntax-checked; **not compiled with nvcc, not run** |
+| CUDA correctness tests (auto-skip without GPU) | ⚠️ written, not run |
+| Python bindings (pybind11) and `FlatIndex` wrapper | ⚠️ written, **not compiled** (pybind11 unavailable during development) |
+| Benchmark runner, workloads, NumPy baseline, schema, HTML report | ✅ plumbing tested; **no experiments run** |
+| FAISS adapters | ⚠️ written, not run (optional dependency) |
+| cuVS, HNSWlib, FAISS IVF adapters | 📋 planned |
+| PACE ICE job templates, profiling wrappers | ⚠️ written, syntax-checked, never submitted |
+| ANN (IVF/PQ), memory hierarchy, caching, adaptive search, filtering, multi-GPU, serving | 📋 planned (Phases 1–8) |
+
+## Quick start (CPU)
+
+```bash
+# C++ library + tests (no CUDA required)
+cmake --preset cpu-debug
+cmake --build --preset cpu-debug
+ctest --preset cpu-debug
+
+# Python package (builds the extension with scikit-build-core + pybind11)
+pip install .
+```
+
+```python
+import numpy as np
+import warpindex
+
+vectors = np.random.rand(10000, 128).astype(np.float32)
+queries = np.random.rand(32, 128).astype(np.float32)
+
+index = warpindex.FlatIndex(dimension=128, metric="l2", device="cpu")
+index.add(vectors)
+distances, ids = index.search(queries, k=10)   # (32, 10) float32, (32, 10) int64
+```
+
+GPU (after a CUDA build: `pip install . -C cmake.define.WARPINDEX_ENABLE_CUDA=ON -C cmake.define.CMAKE_CUDA_ARCHITECTURES=80`):
+
+```python
+index = warpindex.FlatIndex(dimension=128, metric="l2", device="cuda:0")
+```
+
+Search semantics: `l2` returns squared distances in ascending order; `inner_product` and
+`cosine` return similarities in descending order. Equal scores are ordered by ascending ID.
+If `k` exceeds the index size, the extra slots are padded with `(±inf, -1)`.
+
+## Technology stack
+
+C++17 · CUDA (≥ 11.0) with CUB · CMake ≥ 3.21 · pybind11 / scikit-build-core · NumPy ·
+pytest · Nsight Systems / Nsight Compute · SLURM (Georgia Tech PACE ICE). FAISS, cuVS and
+HNSWlib are optional comparison baselines only. The core retrieval path does not depend on them.
+
+## Benchmarking strategy
+
+- Explicit **smoke / standard / large** profiles, never the full Cartesian product.
+  Memory checks run before any data is generated.
+- Four separate timing classes: **kernel-only** and **GPU-resident** (CUDA events),
+  **H2D/D2H transfers** (CUDA events), and **end-to-end** latency (host wall clock),
+  with P50/P90/P95/P99.
+- **Recall@k** against a float64 exact oracle. Baselines get equal data, precision, batch
+  size, `k` and hardware. Missing baselines are reported as unavailable, never substituted.
+- Structured **JSON + CSV** records with git commit, hardware and software provenance, and an
+  **HTML report** that states plainly when no measurements exist.
+
+See [methodology](docs/experiments/BENCHMARK_METHODOLOGY.md),
+[metric definitions](docs/experiments/METRIC_DEFINITIONS.md) and the
+[baseline matrix](docs/experiments/BASELINE_MATRIX.md).
+
+```bash
+python -m benchmarks.runners.run_benchmark --profile standard --dry-run   # plan only
+```
+
+## Performance targets (aspirational, not achieved)
+
+| Target | Against |
+|---|---|
+| 5–20× throughput | optimised CPU retrieval |
+| 10–30% throughput where feasible | competitive GPU baselines |
+| 15–30% lower P99 latency | static GPU indexing |
+| 30–50% lower GPU memory at comparable recall | fully resident indexes |
+| ≥ 95% Recall@10; ≥ 80% 4-GPU scaling efficiency; 100M vectors (1B stretch) | — |
+
+Baselines will not be weakened to meet these targets, and missed targets will be reported.
+
+## Development phases
+
+| Phase | Focus |
+|---|---|
+| **0** | **Foundation: build, interfaces, CPU reference, initial CUDA, tests, benchmark infrastructure** *(current)* |
+| 1 | CUDA kernel optimisation: coalescing, tiling, warp reductions, vectorised loads, custom and fused Top-K, mixed precision, profiling |
+| 2 | Approximate search: GPU k-means, IVF-Flat, PQ, IVF-PQ, pruning, exact reranking |
+| 3 | Hierarchical memory: pools, pinned memory, async transfers, GPU/CPU/NVMe placement, out-of-core |
+| 4 | Adaptive caching: static/LRU/LFU baselines, cost-aware caching, prefetching, distribution shift |
+| 5 | Query-adaptive search: difficulty estimation, adaptive probing, budgets and precision |
+| 6 | Filtered and dynamic search: GPU metadata filters, fused filtering, concurrent updates |
+| 7 | Multi-GPU: sharding, replication, distributed Top-K, P2P, topology-aware execution |
+| 8 | Production: Python SDK, REST API, concurrency, persistence, monitoring, RAG demo |
+| 9 | Comprehensive evaluation: baselines, real workloads, profiling, ablations, reports |
+| 10 | Research publication: literature review, novelty assessment, manuscript, artifact |
+
+Full plan: [docs/research/RESEARCH_PLAN.md](docs/research/RESEARCH_PLAN.md) ·
+[hypotheses](docs/research/HYPOTHESES.md) · [related-work plan](docs/research/RELATED_WORK_PLAN.md)
+
+## Repository structure
+
+```text
+include/warpindex/   public C++ API (CUDA-free headers)
+src/cpu/             reference distances, CPU flat index
+src/cuda/            kernels, CUB Top-K, GPU flat index, RAII CUDA wrappers   [unvalidated]
+src/index/           validation, ID registry, vector store, factory
+src/runtime/         version / capability queries
+src/bindings/        pybind11 module
+src/memory/, src/distributed/   future phases (README only)
+python/warpindex/    Python package: FlatIndex, NumPy reference
+benchmarks/          workloads, baselines, runners, configs, reporting
+tests/               cpp/, cuda/, python/, integration/
+scripts/             pace/ (SLURM templates), profiling/, environment/
+docs/                architecture/, research/, experiments/, status and handoff
+datasets/, results/  git-ignored data and outputs (README only)
+```
+
+## Known limitations (Phase 0)
+
+- The CUDA path has not been compiled or executed. Expect first-run fixes on PACE.
+- The GPU Top-K fully sorts each query's scores (CUB segmented radix sort). It materialises
+  a `(tile × n)` score matrix, so large `n` forces small query tiles.
+- The GPU kernels are deliberately naive: uncoalesced database reads, no tiling, FP32 only.
+- Each `add` to the GPU index rebuilds an ID-order map on the host (O(n log n)).
+- One CUDA stream per index: concurrent searches on one GPU index are not supported.
+- Pageable host transfers; no memory pool; single GPU only.
+- Up to 2³¹−1 vectors per GPU index.
+
+## Publication possibilities
+
+The likely contribution lies in the system-level phases: cost-aware GPU/CPU/NVMe tiering
+combined with adaptive caching and query-adaptive budgets, evaluated against strong GPU
+baselines. Whether this is novel will be decided after the related-work review in Phase 10.
+It is not assumed.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

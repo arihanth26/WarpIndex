@@ -1,0 +1,71 @@
+# Build trees and toolchain output
+build/
+cmake-build-*/
+out/
+compile_commands.json
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.pyd
+*.ptx
+*.cubin
+*.fatbin
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+python/warpindex/_warpindex*
+
+# Datasets and generated data (never commit; see datasets/README.md)
+datasets/*
+!datasets/README.md
+*.fvecs
+*.bvecs
+*.ivecs
+*.npy
+*.npz
+*.f32
+*.i64
+*.u8bin
+*.fbin
+*.ibin
+*.hdf5
+*.h5
+*.parquet
+
+# Benchmark results, reports and profiles (curated results go in results/published/)
+results/*
+!results/README.md
+!results/published/
+*.nsys-rep
+*.ncu-rep
+*.qdrep
+*.sqlite
+
+# SLURM job output written to the submit directory
+warpindex-*-[0-9]*.out
+slurm-*.out
+
+# Secrets and local settings (never commit)
+.env
+.env.*
+*.pem
+*.key
+credentials*.json
+.claude/settings.local.json
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

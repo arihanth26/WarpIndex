@@ -1,0 +1,81 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "WARPINDEX_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "cpu-debug",
+      "inherits": "base",
+      "displayName": "CPU-only, Debug, warnings as errors",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "WARPINDEX_ENABLE_CUDA": "OFF",
+        "WARPINDEX_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "cpu-release",
+      "inherits": "base",
+      "displayName": "CPU-only, Release, with benchmark driver",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "WARPINDEX_ENABLE_CUDA": "OFF",
+        "WARPINDEX_ENABLE_BENCHMARKS": "ON"
+      }
+    },
+    {
+      "name": "cpu-asan",
+      "inherits": "base",
+      "displayName": "CPU-only, Debug, AddressSanitizer + UBSan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "WARPINDEX_ENABLE_CUDA": "OFF",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
+    },
+    {
+      "name": "cuda-release",
+      "inherits": "base",
+      "displayName": "CUDA, Release (set CMAKE_CUDA_ARCHITECTURES for your GPU)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "WARPINDEX_ENABLE_CUDA": "ON",
+        "WARPINDEX_ENABLE_BENCHMARKS": "ON"
+      }
+    },
+    {
+      "name": "cuda-debug",
+      "inherits": "base",
+      "displayName": "CUDA, Debug with device line info",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "WARPINDEX_ENABLE_CUDA": "ON",
+        "CMAKE_CUDA_FLAGS": "-G"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "cpu-debug", "configurePreset": "cpu-debug" },
+    { "name": "cpu-release", "configurePreset": "cpu-release" },
+    { "name": "cpu-asan", "configurePreset": "cpu-asan" },
+    { "name": "cuda-release", "configurePreset": "cuda-release" },
+    { "name": "cuda-debug", "configurePreset": "cuda-debug" }
+  ],
+  "testPresets": [
+    { "name": "cpu-debug", "configurePreset": "cpu-debug", "output": { "outputOnFailure": true } },
+    { "name": "cpu-release", "configurePreset": "cpu-release", "output": { "outputOnFailure": true } },
+    { "name": "cpu-asan", "configurePreset": "cpu-asan", "output": { "outputOnFailure": true } },
+    { "name": "cuda-release", "configurePreset": "cuda-release", "output": { "outputOnFailure": true } },
+    { "name": "cuda-debug", "configurePreset": "cuda-debug", "output": { "outputOnFailure": true } }
+  ]
+}

@@ -1,0 +1,62 @@
+# Development status
+
+_Last updated: 2026-12-04 (Phase 0 foundation commit)._
+
+Labels: **validated** = built and tested here · **unvalidated** = written but not
+compiled and/or not executed · **planned** = not written.
+
+## Validation environment
+
+All checks below ran on a CPU-only Linux development machine with no GPU and no CUDA
+toolkit: Ubuntu 24.04, GCC 13.3, Clang 18.1, CMake 3.28, Ninja 1.11, Python 3.13, NumPy 2.5,
+pytest 9.1. pybind11, scikit-build-core and FAISS were **not** installed, and nothing was
+installed for this work. **No GPU code has been compiled with nvcc or executed. No
+benchmark has been run.**
+
+## Component status
+
+| Component | Status | Evidence |
+|---|---|---|
+| CMake build, presets, options, graceful CUDA/pybind11 failures | validated (CPU) | `cpu-debug` (GCC and Clang, `-Werror`), `cpu-release`, `cpu-asan` build cleanly; `-DWARPINDEX_ENABLE_CUDA=ON` and `-DWARPINDEX_BUILD_PYTHON=ON` stop with actionable messages when the tools are missing |
+| Public API, validation, ID registry, vector store | validated | `test_api` (6 cases), `test_cpu_flat_index` (17) |
+| CPU reference distances and flat index | validated | `test_distances` (7), `test_cpu_flat_index` (17); clean under ASan + UBSan |
+| NumPy reference | validated | `tests/python/test_reference.py` |
+| C++ ↔ NumPy oracle cross-validation | validated | CTest `python_cpp_numpy_crosscheck` (16 pytest cases through `warpindex_reference_cli`) |
+| C++ example | validated (CPU) | CTest `example_quickstart_cpu` |
+| CUDA kernels, CUB Top-K, `GpuFlatIndex`, `DeviceBuffer` | **unvalidated** | Host C++ syntax-checked with `clang++ -x cuda --cuda-host-only` against stub CUDA/CUB headers (this caught and fixed one namespace bug). Device code not compiled. |
+| CUDA tests (`tests/cuda`, 18 cases) | **unvalidated** | Syntax-checked only; they exit 77 (skipped) without a GPU |
+| pybind11 module, `FlatIndex` wrapper | **unvalidated** | Not compiled; the Python tests that need it are skipped automatically |
+| Benchmark generators, NumPy baseline, runner, schema, report | validated (plumbing) | `tests/python/test_benchmarks.py` (27 cases, tiny inputs in temporary directories; no performance numbers asserted or kept) |
+| C++ benchmark driver | validated (CPU plumbing) | Built in `cpu-release`; emits valid JSON; CUDA request fails cleanly in a CPU build |
+| FAISS adapters | **unvalidated** | FAISS not installed |
+| PACE SLURM templates, profiling wrappers | **unvalidated** | `bash -n` syntax check only; never submitted |
+| CI workflow | **unvalidated** | Not yet run on GitHub |
+| Phases 1–10 | planned | — |
+
+## Exact commands run and results
+
+```text
+cmake --preset cpu-debug && cmake --build --preset cpu-debug && ctest --preset cpu-debug
+    -> 0 warnings (-Werror); 5/5 CTest tests passed
+CC=clang CXX=clang++ cmake -S . -B <dir> -G Ninja -DCMAKE_BUILD_TYPE=Debug -DWARPINDEX_WARNINGS_AS_ERRORS=ON; build; ctest
+    -> 0 warnings; 5/5 passed
+cmake --preset cpu-release && cmake --build --preset cpu-release && ctest --preset cpu-release
+    -> 5/5 passed (includes warpindex_flat_bench)
+cmake --preset cpu-asan && cmake --build --preset cpu-asan && ctest --preset cpu-asan
+    -> 5/5 passed, no sanitizer reports
+python3 -m pytest -q tests
+    -> 46 passed, 39 skipped (skipped = need the native extension, a GPU, or the ctest-provided CLI)
+clang++ -x cuda --cuda-host-only -nocudainc -nocudalib -fsyntax-only (stub headers) src/cuda/*.cu
+    -> no errors (host side only)
+clang-format --dry-run --Werror (all C++/CUDA sources) -> clean
+python3 -m benchmarks.runners.run_benchmark --profile {smoke,standard,large} --dry-run -> plans printed, no data generated
+```
+
+## Known limitations
+
+- Everything under `src/cuda/` and `src/bindings/` still needs its first real compile. Expect small fixes.
+- GPU Top-K = full segmented sort; the `(tile × n)` workspace limits large `n` (about 3 queries per tile at n = 10⁷ with 512 MiB).
+- Naive uncoalesced FP32 kernels; pageable transfers; per-call workspace allocation; one stream per index.
+- GPU `add` rebuilds the ID-order map (O(n log n) host + O(n) upload).
+- The float64 ground-truth oracle in the runner copies the base to float64 (8·n·d bytes). This makes the 10M × {768, 1536} sweeps of the `large` profile exceed its 200 GiB guard, so they are skipped. A base-chunked oracle is needed before those runs.
+- Recall uses ID intersection; exact ties at the k-th position can lower it slightly (documented).

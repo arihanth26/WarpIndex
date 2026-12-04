@@ -1,0 +1,58 @@
+# Standard profile: the Phase 0/1 single-GPU baseline study (<= 1M vectors).
+# Intended for a PACE ICE GPU node. The deliberately unoptimised CPU reference
+# index (warpindex-flat-cpu) is excluded: it is a correctness oracle, not a
+# competitive baseline. Add it with --backends for small sweeps only.
+#
+# Sweeps are explicit one-factor-at-a-time slices around a base point
+# (n=1M, d=128, batch=32, k=10, l2) instead of the full Cartesian product.
+profile: standard
+description: Single-GPU exact-search baseline, one-factor-at-a-time sweeps up to 1M vectors.
+limits:
+  max_host_memory_gb: 48
+  max_experiments: 400
+  recall_queries: 256
+defaults:
+  seed: 1234
+  precision: fp32
+  num_queries: 2048
+  warmup_iterations: 5
+  repetitions: 5
+  base_distribution: clustered
+  query_distribution: near
+  similarity: 0.8
+backends:
+  numpy-flat: cpu
+  warpindex-flat-cuda: "cuda:0"
+  faiss-flat-gpu: "cuda:0"
+  faiss-flat-cpu: cpu
+sweeps:
+  - name: dataset_size
+    dataset_sizes: [10000, 100000, 1000000]
+    dimensions: [128]
+    metrics: [l2]
+    batch_sizes: [32]
+    top_k: [10]
+  - name: dimension
+    dataset_sizes: [100000]
+    dimensions: [128, 384, 768, 1536]
+    metrics: [l2]
+    batch_sizes: [32]
+    top_k: [10]
+  - name: batch_size
+    dataset_sizes: [1000000]
+    dimensions: [128]
+    metrics: [l2]
+    batch_sizes: [1, 8, 32, 128, 512]
+    top_k: [10]
+  - name: top_k
+    dataset_sizes: [1000000]
+    dimensions: [128]
+    metrics: [l2]
+    batch_sizes: [32]
+    top_k: [1, 10, 100]
+  - name: metric
+    dataset_sizes: [1000000]
+    dimensions: [128]
+    metrics: [l2, inner_product, cosine]
+    batch_sizes: [32]
+    top_k: [10]

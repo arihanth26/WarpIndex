@@ -1,0 +1,93 @@
+# CPU build/test, Python extension, formatting, and a CUDA *compile-only* job.
+# No GitHub-hosted runner has a GPU, so no CUDA code is executed in CI; GPU
+# correctness is validated on PACE ICE (scripts/pace/run_correctness.slurm).
+#
+# STATUS: this workflow has not run yet (it was added in the Phase 0 commit).
+name: ci
+
+on:
+  push:
+    branches: [main, "phase*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    name: cpu (${{ matrix.compiler }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+          python -m pip install numpy pytest pyyaml
+      - name: Configure (Debug, warnings as errors)
+        env:
+          CC: ${{ matrix.compiler == 'gcc' && 'gcc' || 'clang' }}
+          CXX: ${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
+        run: cmake --preset cpu-debug
+      - name: Build
+        run: cmake --build --preset cpu-debug
+      - name: CTest (C++ tests + C++/NumPy cross-check)
+        run: ctest --preset cpu-debug
+      - name: Pytest (reference, benchmarks infrastructure)
+        run: python -m pytest -rs tests
+      - name: Benchmark plan (dry run only)
+        run: python -m benchmarks.runners.run_benchmark --profile standard --dry-run
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build && python -m pip install numpy pytest
+      - run: cmake --preset cpu-asan && cmake --build --preset cpu-asan && ctest --preset cpu-asan
+
+  python-extension:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and install the wheel (CPU)
+        run: python -m pip install ".[test]"
+
+
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang-format
+      - run: git ls-files '*.cpp' '*.hpp' '*.cu' '*.cuh' | xargs clang-format --dry-run --Werror
+
+  cuda-compile:
+    name: cuda compile-only (no GPU)
+    runs-on: ubuntu-24.04
+    container: nvidia/cuda:12.4.1-devel-ubuntu22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake ninja-build g++ python3 git
+          cmake --version
+      - name: Configure (CUDA, sm_70/80/90)
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DWARPINDEX_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="70;80;90"
+          -DWARPINDEX_ENABLE_BENCHMARKS=ON -DWARPINDEX_BUILD_TESTS=ON
+      - name: Build (compile + link only; nothing is executed)
+        run: cmake --build build

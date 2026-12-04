@@ -1,0 +1,38 @@
+# Large profile: 10M-vector scale. Requires --allow-large and a node with a
+# large-memory GPU and >= 128 GB host RAM (10M x 1536 fp32 alone is ~61 GB).
+# The Phase 0 naive CUDA path materialises (tile x n) score rows; with the
+# default 512 MiB workspace the query tile at n=10M is a handful of queries.
+# Expect this profile to be dominated by the Phase 0 Top-K; it exists so the
+# Phase 1 improvements can be measured against the same configuration.
+profile: large
+description: 10M-scale stress runs (explicit opt-in).
+limits:
+  max_host_memory_gb: 200
+  max_experiments: 64
+  recall_queries: 128
+  requires_allow_large: true
+defaults:
+  seed: 1234
+  precision: fp32
+  num_queries: 1024
+  warmup_iterations: 2
+  repetitions: 3
+  base_distribution: clustered
+  query_distribution: near
+  similarity: 0.8
+backends:
+  warpindex-flat-cuda: "cuda:0"
+  faiss-flat-gpu: "cuda:0"
+sweeps:
+  - name: scale_10m
+    dataset_sizes: [10000000]
+    dimensions: [128, 384]
+    metrics: [l2]
+    batch_sizes: [32, 512]
+    top_k: [10, 100]
+  - name: scale_10m_wide
+    dataset_sizes: [10000000]
+    dimensions: [768, 1536]
+    metrics: [l2]
+    batch_sizes: [32]
+    top_k: [10]

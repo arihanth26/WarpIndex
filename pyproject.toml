@@ -1,0 +1,43 @@
+[build-system]
+requires = ["scikit-build-core>=0.8", "pybind11>=2.10"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "warpindex"
+version = "0.1.0"
+description = "GPU-native vector search and retrieval engine (research prototype, Phase 0)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.22"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7", "pyyaml>=6"]
+bench = ["pyyaml>=6", "psutil>=5"]
+# External baselines are optional and never required to build or test WarpIndex.
+faiss = ["faiss-cpu"]
+
+[tool.scikit-build]
+minimum-version = "0.8"
+cmake.version = ">=3.21"
+build-dir = "build/{wheel_tag}"
+wheel.packages = ["python/warpindex"]
+# CUDA wheel: pip install . -C cmake.define.WARPINDEX_ENABLE_CUDA=ON -C cmake.define.CMAKE_CUDA_ARCHITECTURES=80
+cmake.define = { WARPINDEX_BUILD_PYTHON = "ON", WARPINDEX_BUILD_TESTS = "OFF", WARPINDEX_ENABLE_CUDA = "OFF" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "native: requires the compiled warpindex extension",
+  "cuda: requires a CUDA build and a visible GPU",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py39"

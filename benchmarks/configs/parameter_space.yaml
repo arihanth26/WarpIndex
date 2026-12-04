@@ -1,0 +1,16 @@
+# The full parameter space from the project plan. This file is documentation
+# and a source for custom sweeps; it is NOT a runnable profile. Its Cartesian
+# product (4 x 4 x 5 x 3 x 3 = 720 configurations per backend, up to 10M x 1536)
+# must never be executed blindly — use smoke / standard / large instead.
+dataset_sizes: [10000, 100000, 1000000, 10000000]
+dimensions: [128, 384, 768, 1536]
+batch_sizes: [1, 8, 32, 128, 512]
+top_k: [1, 10, 100]
+metrics: [l2, inner_product, cosine]
+precisions: [fp32]            # fp16 / bf16 / int8 arrive with Phase 1 mixed precision
+index_types: [flat]           # ivf_flat / ivf_pq arrive with Phase 2
+base_distributions: [uniform, gaussian, clustered]
+query_distributions: [random, near, zipfian, time_varying]
+devices: [cpu, "cuda:0"]
+memory_constraints:           # Phase 3: GPU memory budgets for out-of-core runs
+  gpu_budget_fraction: [1.0]

@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: MIT
+//
+// Metric names, device parsing and configuration validation.
+#include "warpindex/types.hpp"
+
+#include <cctype>
+#include <string>
+
+#include "warpindex/config.hpp"
+#include "warpindex/error.hpp"
+
+namespace warpindex {
+
+namespace {
+std::string to_lower(std::string_view s) {
+  std::string out(s);
+  for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return out;
+}
+}  // namespace
+
+std::string_view metric_name(Metric m) noexcept {
+  switch (m) {
+    case Metric::kL2:
+      return "l2";
+    case Metric::kInnerProduct:
+      return "inner_product";
+    case Metric::kCosine:
+      return "cosine";
+  }
+  return "unknown";
+}
+
+Metric parse_metric(std::string_view name) {
+  const std::string n = to_lower(name);
+  if (n == "l2" || n == "euclidean" || n == "sqeuclidean") return Metric::kL2;
+  if (n == "inner_product" || n == "ip" || n == "dot") return Metric::kInnerProduct;
+  if (n == "cosine" || n == "cos") return Metric::kCosine;
+  throw InvalidArgument("unknown metric '" + std::string(name) +
+                        "' (expected one of: l2, inner_product, cosine)");
+}
+
+Device Device::parse(std::string_view text) {
+  const std::string t = to_lower(text);
+  if (t == "cpu") return Device::cpu();
+  if (t == "cuda" || t == "gpu") return Device::cuda(0);
+  const std::string prefix = "cuda:";
+  if (t.size() > prefix.size() && t.compare(0, prefix.size(), prefix) == 0) {
+    const std::string digits = t.substr(prefix.size());
+    if (digits.size() <= 4 && digits.find_first_not_of("0123456789") == std::string::npos) {
+      return Device::cuda(std::stoi(digits));
+    }
+  }
+  throw InvalidArgument("invalid device '" + std::string(text) + "' (expected 'cpu', 'cuda' or 'cuda:<N>')");
+}
+
+std::string Device::to_string() const {
+  return type == DeviceType::kCpu ? std::string("cpu") : "cuda:" + std::to_string(ordinal);
+}
+
+void IndexConfig::validate() const {
+  if (dimension == 0) throw InvalidArgument("dimension must be >= 1");
+  if (device.type == DeviceType::kCuda) {
+    if (device.ordinal < 0) throw InvalidArgument("CUDA device ordinal must be >= 0");
+    if (cuda_block_size <= 0 || cuda_block_size > 1024 || cuda_block_size % 32 != 0) {
+      throw InvalidArgument("cuda_block_size must be a positive multiple of 32 and <= 1024 (got " +
+                            std::to_string(cuda_block_size) + ")");
+    }
+    if (max_workspace_bytes == 0) throw InvalidArgument("max_workspace_bytes must be > 0");
+  }
+}
+
+}  // namespace warpindex

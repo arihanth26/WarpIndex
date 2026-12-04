@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+//
+// Umbrella header for the public WarpIndex C++ API.
+#pragma once
+
+#include "warpindex/config.hpp"
+#include "warpindex/cpu_flat_index.hpp"
+#include "warpindex/error.hpp"
+#include "warpindex/index.hpp"
+#include "warpindex/matrix.hpp"
+#include "warpindex/runtime.hpp"
+#include "warpindex/search.hpp"
+#include "warpindex/types.hpp"

@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: MIT
+//
+// Device selection, index configuration and search configuration.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+#include "warpindex/types.hpp"
+
+namespace warpindex {
+
+/// Execution backend.
+enum class DeviceType : std::uint8_t { kCpu = 0, kCuda = 1 };
+
+/// A concrete execution device: "cpu" or "cuda:<ordinal>".
+struct Device {
+  DeviceType type = DeviceType::kCpu;
+  int ordinal = 0;  ///< CUDA device ordinal; always 0 for the CPU.
+
+  static Device cpu() noexcept { return Device{DeviceType::kCpu, 0}; }
+  static Device cuda(int ordinal = 0) noexcept { return Device{DeviceType::kCuda, ordinal}; }
+
+  /// Parses "cpu", "cuda" (== "cuda:0") or "cuda:<N>". Throws InvalidArgument.
+  static Device parse(std::string_view text);
+
+  /// "cpu" or "cuda:<N>".
+  std::string to_string() const;
+
+  bool operator==(const Device& o) const noexcept { return type == o.type && ordinal == o.ordinal; }
+  bool operator!=(const Device& o) const noexcept { return !(*this == o); }
+};
+
+/// Construction-time configuration for a flat (exact) index.
+struct IndexConfig {
+  std::size_t dimension = 0;      ///< Embedding dimension; must be >= 1.
+  Metric metric = Metric::kL2;    ///< Distance metric (fixed for the index lifetime).
+  Device device = Device::cpu();  ///< Where vectors are stored and searched.
+
+  /// Upper bound, in bytes, on temporary device memory used by one search call
+  /// (CUDA backend only). The CUDA flat index materialises a
+  /// (query_tile x ntotal) score matrix plus sort buffers; the query tile size
+  /// is chosen so that the workspace never exceeds this budget. If a single
+  /// query does not fit, search throws ResourceLimitExceeded.
+  std::size_t max_workspace_bytes = std::size_t{512} << 20;  // 512 MiB
+
+  /// CUDA threads per block for the naive distance kernels. Must be a positive
+  /// multiple of 32 and <= 1024. Ignored by the CPU backend.
+  int cuda_block_size = 256;
+
+  /// Throws InvalidArgument if any field is invalid.
+  void validate() const;
+};
+
+/// Per-call search parameters.
+struct SearchParams {
+  /// Number of neighbours per query. Must be >= 1. If k exceeds the number of
+  /// indexed vectors, trailing slots are padded with (worst_score, kInvalidId).
+  std::int64_t k = 10;
+
+  /// CUDA backend only: record per-phase CUDA-event timings into
+  /// SearchResult::timings. Adds synchronisation; leave off for end-to-end runs.
+  bool collect_timings = false;
+};
+
+}  // namespace warpindex
