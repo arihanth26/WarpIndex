@@ -2,7 +2,6 @@
 # No GitHub-hosted runner has a GPU, so no CUDA code is executed in CI; GPU
 # correctness is validated on PACE ICE (scripts/pace/run_correctness.slurm).
 #
-# STATUS: this workflow has not run yet (it was added in the Phase 0 commit).
 name: ci
 
 on:

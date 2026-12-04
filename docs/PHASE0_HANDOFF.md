@@ -25,10 +25,9 @@ cmake --preset cpu-debug && cmake --build --preset cpu-debug && ctest --preset c
 ```bash
 WARPINDEX_CUDA_ARCH=<SM> scripts/pace/build_cuda.sh     # e.g. 80 for A100, 90 for H100
 ```
-Fix compile errors in `src/cuda/*` and `src/bindings/python_module.cpp`. These are the
-first real compiles of that code. Likely spots: CUB API details in `topk.cu` (argument types
-for `DeviceSegmentedRadixSort` in your CUDA version), `std::max` initializer lists in device
-translation units, pybind11 exception registration.
+CI already compiles this code with CUDA 12.4 (sm_70/80/90), so problems here are most
+likely environmental: a different CUDA or CUB version on PACE, an unsupported SM for the
+loaded toolkit, or a host compiler that the CUDA version doesn't support.
 
 ## Step 3: GPU correctness (compute node)
 

@@ -1,8 +1,8 @@
 # CUDA kernel design
 
-> **Status:** every kernel described here is **experimentally unvalidated**. The code has
-> been written and its host-side C++ syntax-checked with clang against stub CUDA headers,
-> but it has **not** been compiled with `nvcc` or executed on a GPU. Validation is the first
+> **Status:** every kernel described here is **experimentally unvalidated**. The code
+> compiles and links with `nvcc` (CUDA 12.4, sm_70/80/90) in the CI `cuda-compile` job, with
+> no compiler warnings, but it has **never been executed on a GPU**. Validation is the first
 > PACE ICE task (see [PHASE0_HANDOFF.md](../PHASE0_HANDOFF.md)).
 
 ## Phase 0 kernels (`src/cuda/`)

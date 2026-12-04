@@ -34,10 +34,10 @@ Future modules have a home but no placeholder code yet: `src/memory` (Phase 3),
 | `include/warpindex/` | Public, CUDA-free headers: types, config, matrix views, results, `Index` | implemented |
 | `src/index/` | Validation, ID registry, host vector store, metric/device parsing, factory | implemented, tested |
 | `src/cpu/` | Reference distances (float64 accumulation), `CpuFlatIndex` | implemented, tested |
-| `src/cuda/` | Naive FP32 kernels, CUB Top-K, `GpuFlatIndex`, RAII CUDA wrappers | written; host code syntax-checked; **not compiled with nvcc, not run** |
+| `src/cuda/` | Naive FP32 kernels, CUB Top-K, `GpuFlatIndex`, RAII CUDA wrappers | compiles with nvcc 12.4 in CI; **not run on a GPU** |
 | `src/runtime/` | `version()`, `built_with_cuda()`, `cuda_device_count()` | implemented (CPU path tested) |
-| `src/bindings/` | pybind11 module `warpindex._warpindex` | written; **not compiled** (pybind11 unavailable) |
-| `python/warpindex/` | `FlatIndex` wrapper, NumPy reference | wrapper untested without the extension; reference tested |
+| `src/bindings/` | pybind11 module `warpindex._warpindex` | built as a wheel and tested (CPU) in CI |
+| `python/warpindex/` | `FlatIndex` wrapper, NumPy reference | tested (CPU device) in CI; reference tested locally and in CI |
 | `benchmarks/` | Workloads, baselines, runner, schema, report, C++ driver | implemented; plumbing tested; no experiments run |
 | `scripts/pace`, `scripts/profiling` | Cluster job templates, profiler wrappers | written; syntax-checked only |
 

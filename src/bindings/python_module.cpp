@@ -12,8 +12,8 @@
 // heap storage owned by a capsule attached to the returned NumPy arrays.
 // The GIL is released while the index computes.
 //
-// STATUS: written but not yet compiled — pybind11 was unavailable in the
-// development environment. See docs/DEVELOPMENT_STATUS.md.
+// STATUS: built and tested on the CPU device in CI (python-extension job);
+// the CUDA device path is untested. See docs/DEVELOPMENT_STATUS.md.
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
