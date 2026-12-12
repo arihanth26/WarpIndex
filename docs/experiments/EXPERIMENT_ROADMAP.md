@@ -7,7 +7,7 @@ Each experiment lists its prerequisite. Nothing on this list has been run.
 | E0.1 | **GPU correctness**: `run_correctness.slurm` on each GPU type to be used | nvcc build on PACE | Pass/fail logs, environment capture |
 | E0.2 | **Smoke benchmark**: `run_single_gpu.slurm` with `WARPINDEX_PROFILE=smoke` | E0.1 | First valid result file; report renders |
 | E0.3 | **Phase 0 baseline**: `standard` profile with `warpindex-flat-cuda`, `numpy-flat` and (if installed) FAISS CPU/GPU | E0.2 | Baseline numbers that Phase 1 is compared against |
-| E0.4 | **Phase 0 profile**: nsys + ncu on n = 10⁶, d = 128, batch 32, k = 10 | E0.1 | Evidence for or against H0 (bandwidth-bound scoring, sort-dominated Top-K) |
+| E0.4 | **Phase 0 profile**: nsys + ncu on n = 10⁶, d = 128, batch 32, k = 10. **Done on H100** ([results](PHASE0_PROFILE_H100.md)) | E0.1 | H0 partly supported |
 | E1.x | Kernel ablations: tiling, vectorisation, warp Top-K, fusion, mixed precision (one change at a time) | E0.3, E0.4 | Per-change speed-ups with Nsight evidence (H1, H2) |
 | E1.y | Comparison with FAISS GPU Flat and cuVS brute-force at equal settings | E1.x | Exact-search positioning |
 | E2.x | IVF-Flat / IVF-PQ recall–QPS curves on SIFT1M and GIST1M vs FAISS and cuVS | Phase 2 code, dataset loaders | Pareto curves |

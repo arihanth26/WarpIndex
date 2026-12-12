@@ -14,7 +14,7 @@ correctness references, a first CUDA path, and infrastructure for measuring.
         │  make_flat_index(config)       backend dispatch on Device
         ├──────────────────────────────┐
         ▼                              ▼
- CPU backend (src/cpu)           CUDA backend (src/cuda)            [validated: V100, H100]
+ CPU backend (src/cpu)           CUDA backend (src/cuda)            [validated: V100, L40S, H100]
    reference distances (f64)       GpuFlatIndex (pimpl, no CUDA in header)
    CpuFlatIndex (partial_sort)     naive score kernels · CUB segmented-sort Top-K
         │                          DeviceBuffer / CudaStream / CudaEvent (RAII)

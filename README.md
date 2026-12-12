@@ -10,7 +10,7 @@ adaptive caching and query-adaptive search budgets.
 
 > **Project status: Phase 0 (foundation), GPU-validated.** The CPU path, the Python
 > extension and the CUDA flat index pass their correctness tests, including on NVIDIA V100
-> and H100 GPUs on Georgia Tech's PACE ICE cluster. **No performance results are published
+> L40S and H100 GPUs on Georgia Tech's PACE ICE cluster. **No performance results are published
 > yet**: the baseline benchmark is in progress. **No performance results exist yet**, and none are
 > claimed here. See [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md).
 
@@ -30,7 +30,7 @@ requirements.
 Python  warpindex.FlatIndex ─ pybind11 ─┐
 C++     Index / IndexConfig / SearchParams / SearchResult (CUDA-free public headers)
         make_flat_index(device) ──► CpuFlatIndex   (float64 reference, oracle)
-                                └─► GpuFlatIndex   (naive FP32 kernels + CUB Top-K)   [validated: V100, H100]
+                                └─► GpuFlatIndex   (naive FP32 kernels + CUB Top-K)   [validated: V100, L40S, H100]
         shared: validation · ID registry · vector store · RAII CUDA buffers/streams/events
 Bench   synthetic workloads · baselines (NumPy, FAISS*) · runner · JSON/CSV schema · HTML report
 Ops     PACE ICE SLURM templates · Nsight Systems/Compute wrappers · GPU/CPU monitors
@@ -49,8 +49,8 @@ Details: [System architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) ·
 | Core API: metrics (L2, IP, cosine), IDs, Top-K, tie-break, padding, validation | ✅ implemented, tested |
 | CPU exact-search reference index | ✅ implemented, tested (incl. ASan/UBSan) |
 | NumPy reference + C++ ↔ NumPy cross-validation | ✅ implemented, tested |
-| CUDA naive distance kernels, RAII device buffers, CUB Top-K, GPU flat index | ✅ correctness validated on V100 and H100 (PACE ICE) |
-| CUDA correctness tests (auto-skip without GPU) | ✅ passing on V100 and H100 |
+| CUDA naive distance kernels, RAII device buffers, CUB Top-K, GPU flat index | ✅ correctness validated on V100, L40S and H100 (PACE ICE) |
+| CUDA correctness tests (auto-skip without GPU) | ✅ passing on V100, L40S and H100 |
 | Python bindings (pybind11) and `FlatIndex` wrapper | ✅ tested on CPU (CI) and H100 (PACE) |
 | Benchmark runner, workloads, NumPy baseline, schema, HTML report | ✅ plumbing tested; **no experiments run** |
 | FAISS adapters | ⚠️ written, not run (optional dependency) |
@@ -154,7 +154,7 @@ Full plan: [docs/research/RESEARCH_PLAN.md](docs/research/RESEARCH_PLAN.md) ·
 ```text
 include/warpindex/   public C++ API (CUDA-free headers)
 src/cpu/             reference distances, CPU flat index
-src/cuda/            kernels, CUB Top-K, GPU flat index, RAII CUDA wrappers   [validated: V100, H100]
+src/cuda/            kernels, CUB Top-K, GPU flat index, RAII CUDA wrappers   [validated: V100, L40S, H100]
 src/index/           validation, ID registry, vector store, factory
 src/runtime/         version / capability queries
 src/bindings/        pybind11 module

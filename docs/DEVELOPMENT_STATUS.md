@@ -23,6 +23,7 @@ hardware with `cuda/12.6.1`, Spack GCC 12.3.0 and `python/3.11.9`, partition `ic
 |---|---|---|---|
 | 7706972 | V100 | sm_70 | `test_cuda_device_buffer` and `test_cuda_flat_index` passed; pytest 62 passed, 23 skipped (no Python extension in that build) |
 | 7706975 | H100 80GB HBM3 | sm_90 | both CUDA tests passed; pytest 62 passed, 23 skipped (same reason) |
+| 7706974 | L40S | sm_89 | both CUDA tests passed (not skipped) |
 | 7707007 | H100 | sm_90 | with the Python extension: CUDA tests passed; **pytest 84 passed, 1 skipped** (the skip is the CPU-only-build check) |
 | 7707008 | H100 | sm_90 | smoke benchmark pipeline: 18/18 records `ok` (NumPy, CPU reference, CUDA via Python); Recall@10 = 1.0 for all |
 
@@ -39,13 +40,13 @@ The smoke run checks the pipeline only; its timings are not reported as results.
 | NumPy reference | validated | `tests/python/test_reference.py` |
 | C++ ↔ NumPy oracle cross-validation | validated | CTest `python_cpp_numpy_crosscheck` (16 pytest cases through `warpindex_reference_cli`) |
 | C++ example | validated (CPU) | CTest `example_quickstart_cpu` |
-| CUDA kernels, CUB Top-K, `GpuFlatIndex`, `DeviceBuffer` | **validated (V100, H100)** | Correctness against the CPU oracle on PACE V100 and H100 (jobs 7706972, 7706975, 7707007); also compiles cleanly with nvcc 12.4 in CI. |
+| CUDA kernels, CUB Top-K, `GpuFlatIndex`, `DeviceBuffer` | **validated (V100, L40S, H100)** | Correctness against the CPU oracle on PACE V100, L40S and H100 (jobs 7706972, 7706974, 7706975, 7707007); also compiles cleanly with nvcc 12.4 in CI. |
 | CUDA tests (`tests/cuda`, 18 cases) | validated | Passed on V100 and H100 (not skipped) |
 | pybind11 module, `FlatIndex` wrapper | validated (CPU and CUDA devices) | CI `python-extension`: `pip install .` builds the wheel; 57 passed, 28 skipped (skips: CUDA-only tests, plus the CLI cross-check that CTest runs) |
 | Benchmark generators, NumPy baseline, runner, schema, report | validated (plumbing) | `tests/python/test_benchmarks.py` (27 cases, tiny inputs in temporary directories; no performance numbers asserted or kept) |
 | C++ benchmark driver | validated (CPU plumbing) | Built in `cpu-release`; emits valid JSON; CUDA request fails cleanly in a CPU build |
 | FAISS adapters | **unvalidated** | FAISS not installed |
-| PACE SLURM templates | validated | `run_correctness.slurm` and `run_single_gpu.slurm` ran successfully on ICE; `run_profiling.slurm` running |
+| PACE SLURM templates | validated | `run_correctness.slurm`, `run_single_gpu.slurm` and `run_profiling.slurm` (after two wrapper fixes) ran successfully on ICE |
 | CI workflow | validated | Runs 47429819643 and 47430264598: cpu (gcc), cpu (clang), sanitizers, python-extension, format, cuda-compile all pass |
 | Phases 1–10 | planned | — |
 
@@ -70,7 +71,8 @@ python3 -m benchmarks.runners.run_benchmark --profile {smoke,standard,large} --d
 
 ## Known limitations
 
-- A100 (sm_80) and L40S (sm_89) correctness runs are queued, not yet confirmed.
+- A100 (sm_80) correctness run is queued, not yet confirmed.
+- Diagnostic H100 profile recorded in docs/experiments/PHASE0_PROFILE_H100.md: the scoring kernel is uncoalesced (16.45 sectors/request, 12.1 GB DRAM read per 16-query tile), and the CUB segmented sort runs at 18.75% occupancy.
 - PACE's system Python 3.9 has no development headers; the Python extension needs `module load python/3.11.9` (see scripts/pace/README.md).
 - GPU Top-K = full segmented sort; the `(tile × n)` workspace limits large `n` (about 3 queries per tile at n = 10⁷ with 512 MiB).
 - Naive uncoalesced FP32 kernels; pageable transfers; per-call workspace allocation; one stream per index.
