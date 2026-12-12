@@ -4,6 +4,7 @@
 Public API
 ----------
 ``FlatIndex``            exact index on ``device="cpu"`` or ``"cuda:<N>"``
+``IVFFlatIndex``         approximate IVF-Flat index (CPU reference or CUDA)
 ``reference``            independent NumPy oracle (always available)
 ``native_available()``   whether the compiled extension is importable
 ``built_with_cuda()``    whether the extension was compiled with CUDA
@@ -23,11 +24,13 @@ if _ext_dir and _os.path.isdir(_ext_dir):
 
 from . import _native, reference  # noqa: E402
 from ._flat import FlatIndex  # noqa: E402
+from ._ivf import IVFFlatIndex  # noqa: E402
 
 __version__ = "0.1.0"
 
 __all__ = [
     "FlatIndex",
+    "IVFFlatIndex",
     "reference",
     "native_available",
     "built_with_cuda",

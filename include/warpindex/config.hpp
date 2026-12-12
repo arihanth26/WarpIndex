@@ -107,6 +107,11 @@ struct SearchParams {
   /// CUDA backend only: record per-phase CUDA-event timings into
   /// SearchResult::timings. Adds synchronisation; leave off for end-to-end runs.
   bool collect_timings = false;
+
+  /// IVF indexes only: inverted lists to probe per query. 0 = the index's
+  /// default (IvfConfig::nprobe); values above nlist are clamped to nlist.
+  /// Flat indexes ignore it.
+  std::int64_t nprobe = 0;
 };
 
 }  // namespace warpindex

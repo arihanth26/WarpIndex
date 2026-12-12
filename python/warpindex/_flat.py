@@ -115,7 +115,9 @@ class FlatIndex:
         self._index.reset()
 
     # ----------------------------------------------------------------- search
-    def search(self, queries, k: int, *, collect_timings: bool = False) -> Tuple[np.ndarray, np.ndarray]:
+    def search(
+        self, queries, k: int, *, collect_timings: bool = False, nprobe: Optional[int] = None
+    ) -> Tuple[np.ndarray, np.ndarray]:
         """Return ``(scores, ids)`` of shape ``(nq, k)``.
 
         A 1-D ``queries`` array is treated as a single query. Scores are float32
@@ -130,7 +132,9 @@ class FlatIndex:
         if q.ndim == 1:
             q = q.reshape(1, -1)
         q = self._as_matrix(q, "queries")
-        scores, ids, timings = self._index.search(q, int(k), bool(collect_timings))
+        if nprobe is not None and (isinstance(nprobe, bool) or not isinstance(nprobe, (int, np.integer)) or nprobe < 1):
+            raise ValueError("nprobe must be a positive int")
+        scores, ids, timings = self._index.search(q, int(k), bool(collect_timings), int(nprobe or 0))
         self.last_timings = timings if collect_timings else None
         return scores, ids
 

@@ -63,6 +63,24 @@ std::unique_ptr<Index> make_index(std::size_t dimension, const std::string& metr
   return make_flat_index_for_devices(c, device);  // "cuda:0,cuda:1" -> sharded
 }
 
+std::unique_ptr<IvfIndex> make_ivf(std::size_t dimension, const std::string& metric,
+                                   const std::string& device, std::size_t nlist, std::size_t nprobe,
+                                   int kmeans_iters, std::uint64_t seed, std::size_t max_train_points,
+                                   std::size_t max_workspace_bytes) {
+  IndexConfig c;
+  c.dimension = dimension;
+  c.metric = parse_metric(metric);
+  c.device = Device::parse(device);
+  c.max_workspace_bytes = max_workspace_bytes;
+  IvfConfig v;
+  v.nlist = nlist;
+  v.nprobe = nprobe;
+  v.kmeans_iters = kmeans_iters;
+  v.seed = seed;
+  v.max_train_points = max_train_points;
+  return make_ivf_flat_index(c, v);
+}
+
 }  // namespace
 
 PYBIND11_MODULE(_warpindex, m) {
@@ -111,11 +129,13 @@ PYBIND11_MODULE(_warpindex, m) {
           py::arg("vectors"), py::arg("ids"))
       .def(
           "search",
-          [](const Index& self, const FloatArray& queries, std::int64_t k, bool collect_timings) {
+          [](const Index& self, const FloatArray& queries, std::int64_t k, bool collect_timings,
+             std::int64_t nprobe) {
             const MatrixView q = as_matrix(queries, "queries");
             SearchParams p;
             p.k = k;
             p.collect_timings = collect_timings;
+            p.nprobe = nprobe;
             SearchResult r;
             {
               py::gil_scoped_release nogil;
@@ -131,7 +151,7 @@ PYBIND11_MODULE(_warpindex, m) {
             return py::make_tuple(to_numpy(std::move(r.scores), nq, kk), to_numpy(std::move(r.ids), nq, kk),
                                   timings);
           },
-          py::arg("queries"), py::arg("k"), py::arg("collect_timings") = false)
+          py::arg("queries"), py::arg("k"), py::arg("collect_timings") = false, py::arg("nprobe") = 0)
       .def("reset", &Index::reset)
       .def("stats", [](const Index& self) {
         const IndexStats s = self.stats();
@@ -143,5 +163,27 @@ PYBIND11_MODULE(_warpindex, m) {
         d["host_bytes"] = s.host_bytes;
         d["device_bytes"] = s.device_bytes;
         return d;
+      });
+
+  py::class_<IvfIndex, Index>(m, "NativeIVFFlatIndex")
+      .def(py::init(&make_ivf), py::arg("dimension"), py::arg("metric") = "l2", py::arg("device") = "cpu",
+           py::arg("nlist") = 1024, py::arg("nprobe") = 16, py::arg("kmeans_iters") = 20,
+           py::arg("seed") = 1234, py::arg("max_train_points") = std::size_t{256} * 1024,
+           py::arg("max_workspace_bytes") = std::size_t{512} << 20)
+      .def(
+          "train",
+          [](IvfIndex& self, const FloatArray& vectors) {
+            const MatrixView v = as_matrix(vectors, "vectors");
+            py::gil_scoped_release nogil;
+            self.train(v);
+          },
+          py::arg("vectors"))
+      .def_property_readonly("is_trained", &IvfIndex::is_trained)
+      .def_property_readonly("nlist", [](const IvfIndex& i) { return i.ivf_config().nlist; })
+      .def_property(
+          "nprobe", [](const IvfIndex& i) { return i.ivf_config().nprobe; }, &IvfIndex::set_nprobe)
+      .def("list_sizes", &IvfIndex::list_sizes)
+      .def("centroids", [](const IvfIndex& i) {
+        return to_numpy(i.centroids(), i.is_trained() ? i.ivf_config().nlist : 0, i.dimension());
       });
 }

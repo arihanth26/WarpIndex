@@ -17,6 +17,7 @@ warpindex_add_test(test_distances      LABEL cpu SOURCES cpp/test_distances.cpp)
 warpindex_add_test(test_cpu_flat_index LABEL cpu SOURCES cpp/test_cpu_flat_index.cpp)
 warpindex_add_test(test_api            LABEL cpu SOURCES cpp/test_api.cpp)
 warpindex_add_test(test_sharded        LABEL cpu SOURCES cpp/test_sharded.cpp)
+warpindex_add_test(test_ivf            LABEL cpu SOURCES cpp/test_ivf.cpp)
 
 # Keep the C++ example compiling (and runnable on the CPU) as part of the test suite.
 add_executable(warpindex_example_quickstart ${PROJECT_SOURCE_DIR}/examples/cpp_quickstart.cpp)
@@ -51,4 +52,5 @@ if(WARPINDEX_ENABLE_CUDA)
   warpindex_add_test(test_cuda_device_buffer LABEL cuda SOURCES cuda/test_device_buffer.cpp)
   warpindex_add_test(test_cuda_flat_index    LABEL cuda SOURCES cuda/test_gpu_flat_index.cpp)
   warpindex_add_test(test_cuda_sharded       LABEL cuda SOURCES cuda/test_sharded_gpu.cpp)
+  warpindex_add_test(test_cuda_ivf           LABEL cuda SOURCES cuda/test_gpu_ivf.cpp)
 endif()

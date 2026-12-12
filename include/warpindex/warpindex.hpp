@@ -7,6 +7,7 @@
 #include "warpindex/cpu_flat_index.hpp"
 #include "warpindex/error.hpp"
 #include "warpindex/index.hpp"
+#include "warpindex/ivf_index.hpp"
 #include "warpindex/matrix.hpp"
 #include "warpindex/runtime.hpp"
 #include "warpindex/search.hpp"
