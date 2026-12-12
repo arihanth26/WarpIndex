@@ -37,5 +37,11 @@ ncu \
   --export "${OUT}/${TAG}" --force-overwrite \
   "$@"
 
-ncu --import "${OUT}/${TAG}.ncu-rep" --page raw --csv > "${OUT}/${TAG}.csv"
-echo "Nsight Compute report: ${OUT}/${TAG}.ncu-rep"
+# Newer Nsight Compute versions write a compressed .ncu-repz; older ones .ncu-rep.
+REP=""
+for ext in ncu-rep ncu-repz; do
+  [[ -f "${OUT}/${TAG}.${ext}" ]] && REP="${OUT}/${TAG}.${ext}"
+done
+[[ -n "${REP}" ]] || { echo "ERROR: no Nsight Compute report written to ${OUT}/${TAG}.*" >&2; exit 1; }
+ncu --import "${REP}" --page raw --csv > "${OUT}/${TAG}.csv"
+echo "Nsight Compute report: ${REP}"
