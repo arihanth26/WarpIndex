@@ -32,6 +32,9 @@ hardware with `cuda/12.6.1`, Spack GCC 12.3.0 and `python/3.11.9`, partition `ic
 scoring kernel 8.06 → 0.587 ms, DRAM 12.1 → 0.516 GB per tile; the CUB sort is now 92% of GPU
 time. See docs/experiments/PHASE1_STEP1_PROFILE_H100.md.
 
+**Phase 1 step 2 (bitonic Top-K, branch `phase1-topk`):** written; CPU build, tests and CUDA
+syntax checks pass; GPU correctness and profiling pending.
+
 The smoke run checks the pipeline only; its timings are not reported as results.
 **No performance results have been published yet** (the standard-profile baseline is pending).
 

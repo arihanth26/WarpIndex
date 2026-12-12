@@ -63,6 +63,10 @@ struct GpuFlatIndex::Impl {
 
   void add_rows(MatrixView v, const std::vector<idx_t>& new_ids);
   std::size_t plan_tile(std::size_t nq, std::size_t k) const;
+  bool use_bitonic(std::size_t k) const noexcept {
+    return config.topk_algorithm == TopKAlgorithm::kAuto &&
+           bitonic_topk_supported(static_cast<std::int64_t>(k));
+  }
 };
 
 // Appends rows. All device work targets fresh buffers or unused capacity, so
@@ -132,6 +136,19 @@ std::size_t GpuFlatIndex::Impl::plan_tile(std::size_t nq, std::size_t k) const {
   if (nq == 0) return 0;
   if (nn == 0) return std::min(nq, kMaxQueryTile);
   const std::size_t budget = config.max_workspace_bytes;
+  if (use_bitonic(k)) {
+    // Bitonic path: scores (4n) + two candidate buffers of (key, rank) pairs
+    // (2 * 8 * candidates) + query (4d) + query norm (4) + results (12k).
+    const std::size_t cand = static_cast<std::size_t>(
+        bitonic_candidates(static_cast<std::int64_t>(nn), static_cast<std::int64_t>(k)));
+    const std::size_t per_row_b = 4 * nn + 16 * cand + 4 * d() + 4 + 12 * k;
+    const std::size_t tile_b = std::min({nq, kMaxQueryTile, budget / per_row_b});
+    if (tile_b > 0) return tile_b;
+    throw ResourceLimitExceeded("GPU flat search: one query needs about " + std::to_string(per_row_b) +
+                                " bytes of workspace for " + std::to_string(nn) +
+                                " vectors, but max_workspace_bytes is " + std::to_string(budget) +
+                                ". Raise IndexConfig::max_workspace_bytes.");
+  }
   // Bytes per query row, excluding CUB temp storage:
   //   scores + sorted scores + ranks in + ranks out (4 * 4n), query (4d),
   //   query norm (4), segment offset (4), results (4k + 8k).
@@ -237,16 +254,24 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
   // Workspace sized for the largest tile; freed when this call returns.
   DeviceBuffer<float> d_queries(tile * d, im.dev);
   DeviceBuffer<float> d_qnorms(im.cosine() ? tile : 0, im.dev);
+  const bool bitonic = im.use_bitonic(k);
   DeviceBuffer<float> d_scores(tile * n, im.dev);
-  DeviceBuffer<float> d_sorted(tile * n, im.dev);
-  DeviceBuffer<std::int32_t> d_ranks_in(tile * n, im.dev);
-  DeviceBuffer<std::int32_t> d_ranks_out(tile * n, im.dev);
-  DeviceBuffer<int> d_offsets(tile + 1, im.dev);
   DeviceBuffer<float> d_out_scores(tile * k, im.dev);
   DeviceBuffer<idx_t> d_out_ids(tile * k, im.dev);
-  std::size_t temp_bytes =
-      topk_temp_bytes(metric, static_cast<std::int64_t>(tile), static_cast<std::int64_t>(n), s);
-  DeviceBuffer<unsigned char> d_temp(std::max<std::size_t>(temp_bytes, 1), im.dev);
+  // Sort path (Phase 0): sorted copy, ranks in/out, segment offsets, CUB temp.
+  DeviceBuffer<float> d_sorted(bitonic ? 0 : tile * n, im.dev);
+  DeviceBuffer<std::int32_t> d_ranks_in(bitonic ? 0 : tile * n, im.dev);
+  DeviceBuffer<std::int32_t> d_ranks_out(bitonic ? 0 : tile * n, im.dev);
+  DeviceBuffer<int> d_offsets(bitonic ? 0 : tile + 1, im.dev);
+  const std::size_t temp_bytes =
+      bitonic ? 0 : topk_temp_bytes(metric, static_cast<std::int64_t>(tile), static_cast<std::int64_t>(n), s);
+  DeviceBuffer<unsigned char> d_temp(bitonic ? 0 : std::max<std::size_t>(temp_bytes, 1), im.dev);
+  // Bitonic path (Phase 1 step 2): two ping-pong candidate buffers.
+  const std::size_t cand = bitonic ? tile * static_cast<std::size_t>(bitonic_candidates(
+                                                static_cast<std::int64_t>(n), static_cast<std::int64_t>(k)))
+                                   : 0;
+  DeviceBuffer<float> d_cand_keys_a(cand, im.dev), d_cand_keys_b(cand, im.dev);
+  DeviceBuffer<std::int32_t> d_cand_ranks_a(cand, im.dev), d_cand_ranks_b(cand, im.dev);
 
   const bool timed = params.collect_timings;
   CudaEvent e0, e1, e2, e3, e4;
@@ -279,26 +304,33 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
     }
     if (timed) e2.record(s);
 
-    TopKWorkspace ws;
-    ws.keys_out = d_sorted.data();
-    ws.ranks_in = d_ranks_in.data();
-    ws.ranks_out = d_ranks_out.data();
-    ws.segment_offsets = d_offsets.data();
-    ws.temp = d_temp.data();
-    ws.temp_bytes = d_temp.size();
-    // CUB temp storage never grows for fewer items, but verify rather than assume.
-    if (rows != tile) {
-      const std::size_t need =
-          topk_temp_bytes(metric, static_cast<std::int64_t>(rows), static_cast<std::int64_t>(n), s);
-      if (need > ws.temp_bytes) {
-        d_temp = DeviceBuffer<unsigned char>(need, im.dev);
-        ws.temp = d_temp.data();
-        ws.temp_bytes = need;
+    if (bitonic) {
+      topk_select_bitonic(metric, d_scores.data(), static_cast<std::int64_t>(rows),
+                          static_cast<std::int64_t>(n), static_cast<std::int64_t>(k), im.ids_by_rank.data(),
+                          d_cand_keys_a.data(), d_cand_ranks_a.data(), d_cand_keys_b.data(),
+                          d_cand_ranks_b.data(), d_out_scores.data(), d_out_ids.data(), s);
+    } else {
+      TopKWorkspace ws;
+      ws.keys_out = d_sorted.data();
+      ws.ranks_in = d_ranks_in.data();
+      ws.ranks_out = d_ranks_out.data();
+      ws.segment_offsets = d_offsets.data();
+      ws.temp = d_temp.data();
+      ws.temp_bytes = d_temp.size();
+      // CUB temp storage never grows for fewer items, but verify rather than assume.
+      if (rows != tile) {
+        const std::size_t need =
+            topk_temp_bytes(metric, static_cast<std::int64_t>(rows), static_cast<std::int64_t>(n), s);
+        if (need > ws.temp_bytes) {
+          d_temp = DeviceBuffer<unsigned char>(need, im.dev);
+          ws.temp = d_temp.data();
+          ws.temp_bytes = need;
+        }
       }
+      topk_select(metric, d_scores.data(), static_cast<std::int64_t>(rows), static_cast<std::int64_t>(n),
+                  static_cast<std::int64_t>(k), im.ids_by_rank.data(), ws, d_out_scores.data(),
+                  d_out_ids.data(), im.launch.block_size, s);
     }
-    topk_select(metric, d_scores.data(), static_cast<std::int64_t>(rows), static_cast<std::int64_t>(n),
-                static_cast<std::int64_t>(k), im.ids_by_rank.data(), ws, d_out_scores.data(),
-                d_out_ids.data(), im.launch.block_size, s);
     if (timed) e3.record(s);
 
     d_out_scores.copy_to_host(result.scores.data() + q0 * k, rows * k, 0, s);

@@ -28,13 +28,16 @@ export WARPINDEX_PROFILE_OUT="${WARPINDEX_JOB_DIR}/profiles"
 "${WARPINDEX_ROOT}/scripts/profiling/monitor_cpu.sh" "${WARPINDEX_JOB_DIR}/cpu_monitor.csv" & cpu_mon=$!
 trap 'kill ${gpu_mon} ${cpu_mon} 2>/dev/null || true' EXIT
 
-# Profile each kernel variant in WARPINDEX_PROFILE_KERNELS (default: tiled naive).
-for kern in ${WARPINDEX_PROFILE_KERNELS:-tiled naive}; do
+# Profile each variant in WARPINDEX_PROFILE_VARIANTS, as <distance kernel>:<topk>.
+# Default: the current pipeline (tiled:auto) and the previous step (tiled:sort).
+for variant in ${WARPINDEX_PROFILE_VARIANTS:-tiled:auto tiled:sort}; do
+  kern="${variant%%:*}"
+  topk="${variant##*:}"
   # shellcheck disable=SC2086
-  run_logged "nsys_${kern}" "${WARPINDEX_ROOT}/scripts/profiling/nsys_profile.sh" \
-    "${WARPINDEX_BUILD_DIR}/benchmarks/warpindex_flat_bench" --device cuda:0 --kernel "${kern}" ${BENCH_ARGS}
+  run_logged "nsys_${kern}_${topk}" "${WARPINDEX_ROOT}/scripts/profiling/nsys_profile.sh" \
+    "${WARPINDEX_BUILD_DIR}/benchmarks/warpindex_flat_bench" --device cuda:0 --kernel "${kern}" --topk "${topk}" ${BENCH_ARGS}
   # shellcheck disable=SC2086
-  run_logged "ncu_${kern}" "${WARPINDEX_ROOT}/scripts/profiling/ncu_profile.sh" \
-    "${WARPINDEX_BUILD_DIR}/benchmarks/warpindex_flat_bench" --device cuda:0 --kernel "${kern}" ${BENCH_ARGS} --warmup 0 --reps 1
+  run_logged "ncu_${kern}_${topk}" "${WARPINDEX_ROOT}/scripts/profiling/ncu_profile.sh" \
+    "${WARPINDEX_BUILD_DIR}/benchmarks/warpindex_flat_bench" --device cuda:0 --kernel "${kern}" --topk "${topk}" ${BENCH_ARGS} --warmup 0 --reps 1
 done
 log "profiles in ${WARPINDEX_PROFILE_OUT}"

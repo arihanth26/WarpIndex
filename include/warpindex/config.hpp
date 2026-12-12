@@ -50,6 +50,23 @@ std::string_view distance_kernel_name(DistanceKernel k) noexcept;
 /// Parses "naive" / "tiled". Throws InvalidArgument.
 DistanceKernel parse_distance_kernel(std::string_view name);
 
+/// CUDA Top-K selection algorithm (CUDA backend only).
+///
+/// | Value | Algorithm                                                          |
+/// |-------|--------------------------------------------------------------------|
+/// | kAuto | k <= 512: multi-pass bitonic chunk select in shared memory (Phase 1 |
+/// |       | step 2); larger k: kSort                                           |
+/// | kSort | full CUB segmented radix sort of every score row (Phase 0)         |
+///
+/// Both order results by (score, then ascending ID), so they return identical
+/// results.
+enum class TopKAlgorithm : std::uint8_t { kAuto = 0, kSort = 1 };
+
+/// "auto" or "sort".
+std::string_view topk_algorithm_name(TopKAlgorithm a) noexcept;
+/// Parses "auto" / "sort". Throws InvalidArgument.
+TopKAlgorithm parse_topk_algorithm(std::string_view name);
+
 /// Construction-time configuration for a flat (exact) index.
 struct IndexConfig {
   std::size_t dimension = 0;      ///< Embedding dimension; must be >= 1.
@@ -70,6 +87,9 @@ struct IndexConfig {
 
   /// Which CUDA distance kernel to use. Ignored by the CPU backend.
   DistanceKernel distance_kernel = DistanceKernel::kTiled;
+
+  /// Which CUDA Top-K selection to use. Ignored by the CPU backend.
+  TopKAlgorithm topk_algorithm = TopKAlgorithm::kAuto;
 
   /// Throws InvalidArgument if any field is invalid.
   void validate() const;

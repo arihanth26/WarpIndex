@@ -32,7 +32,13 @@ def _warpindex(metric, device):
 def _warpindex_naive(metric, device):
     from .warpindex_backend import WarpIndexFlat
 
-    return WarpIndexFlat(metric, device, distance_kernel="naive")
+    return WarpIndexFlat(metric, device, distance_kernel="naive", topk="sort")
+
+
+def _warpindex_tiled_sort(metric, device):
+    from .warpindex_backend import WarpIndexFlat
+
+    return WarpIndexFlat(metric, device, distance_kernel="tiled", topk="sort")
 
 
 def _faiss(metric, device):
@@ -52,8 +58,9 @@ def _planned(name, phase):
 REGISTRY: Dict[str, Tuple[Callable[[str, str], SearchBackend], str, str, str]] = {
     "numpy-flat": (_numpy, "cpu", "implemented", "NumPy float32 BLAS exact search"),
     "warpindex-flat-cpu": (_warpindex, "cpu", "implemented", "WarpIndex CPU reference flat index"),
-    "warpindex-flat-cuda": (_warpindex, "cuda", "unvalidated", "WarpIndex CUDA flat index, tiled kernel (Phase 1)"),
-    "warpindex-flat-cuda-naive": (_warpindex_naive, "cuda", "implemented", "WarpIndex CUDA flat index, naive kernel (Phase 0)"),
+    "warpindex-flat-cuda": (_warpindex, "cuda", "unvalidated", "WarpIndex CUDA flat index: tiled scoring + bitonic Top-K (Phase 1)"),
+    "warpindex-flat-cuda-sort": (_warpindex_tiled_sort, "cuda", "implemented", "WarpIndex CUDA: tiled scoring + CUB sort (Phase 1 step 1)"),
+    "warpindex-flat-cuda-naive-sort": (_warpindex_naive, "cuda", "implemented", "WarpIndex CUDA: naive scoring + CUB sort (Phase 0)"),
     "faiss-flat-cpu": (_faiss, "cpu", "unvalidated", "FAISS IndexFlat (CPU)"),
     "faiss-flat-gpu": (_faiss, "cuda", "unvalidated", "FAISS GpuIndexFlat"),
     "faiss-ivf-flat": (_planned("FAISS IVF-Flat", "Phase 2"), "any", "planned", "FAISS IVF-Flat"),

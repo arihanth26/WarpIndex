@@ -34,6 +34,7 @@ struct Args {
   std::uint64_t seed = 1234;
   std::size_t workspace_mb = 512;
   std::string kernel = "tiled";
+  std::string topk = "auto";
 };
 
 std::uint64_t splitmix(std::uint64_t& s) {
@@ -85,6 +86,8 @@ bool parse(int argc, char** argv, Args& a) {
       a.workspace_mb = std::strtoull(val, nullptr, 10);
     else if (key == "--kernel")
       a.kernel = val;
+    else if (key == "--topk")
+      a.topk = val;
     else
       return false;
   }
@@ -100,7 +103,7 @@ int main(int argc, char** argv) {
         stderr,
         "usage: %s [--n N] [--d D] [--nq NQ] [--batch B] [--k K] [--metric l2|inner_product|cosine]\n"
         "          [--device cpu|cuda:N] [--warmup W] [--reps R] [--seed S] [--workspace-mb MB]\n"
-        "          [--kernel tiled|naive]\n",
+        "          [--kernel tiled|naive] [--topk auto|sort]\n",
         argv[0]);
     return 2;
   }
@@ -112,6 +115,7 @@ int main(int argc, char** argv) {
     cfg.device = warpindex::Device::parse(a.device);
     cfg.max_workspace_bytes = a.workspace_mb << 20;
     cfg.distance_kernel = warpindex::parse_distance_kernel(a.kernel);
+    cfg.topk_algorithm = warpindex::parse_topk_algorithm(a.topk);
     auto index = warpindex::make_flat_index(cfg);
 
     const auto base = uniform(a.n * a.d, a.seed);
@@ -159,7 +163,8 @@ int main(int argc, char** argv) {
     const auto st = index->stats();
     auto num = [](double v) { return v < 0 ? std::string("null") : std::to_string(v); };
     std::printf(
-        "{\"backend\":\"warpindex-flat-%s\",\"distance_kernel\":\"%s\",\"device\":\"%s\",\"metric\":\"%s\","
+        "{\"backend\":\"warpindex-flat-%s\",\"distance_kernel\":\"%s\",\"topk\":\"%s\",\"device\":\"%s\","
+        "\"metric\":\"%s\","
         "\"n\":%zu,\"d\":%zu,"
         "\"k\":%lld,\"batch_size\":%zu,\"num_queries\":%zu,\"warmup_iterations\":%d,\"repetitions\":%d,"
         "\"seed\":%llu,\"qps\":%s,\"latency_p50_ms\":%s,\"latency_p90_ms\":%s,\"latency_p95_ms\":%s,"
@@ -168,6 +173,7 @@ int main(int argc, char** argv) {
         "\n",
         cfg.device.type == warpindex::DeviceType::kCuda ? "cuda" : "cpu",
         std::string(warpindex::distance_kernel_name(cfg.distance_kernel)).c_str(),
+        std::string(warpindex::topk_algorithm_name(cfg.topk_algorithm)).c_str(),
         cfg.device.to_string().c_str(), std::string(warpindex::metric_name(cfg.metric)).c_str(), a.n, a.d,
         static_cast<long long>(a.k), a.batch, total, a.warmup, a.reps,
         static_cast<unsigned long long>(a.seed), num(total / wall).c_str(),

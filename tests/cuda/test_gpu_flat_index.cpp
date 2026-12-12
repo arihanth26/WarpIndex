@@ -19,6 +19,7 @@
 //     * gpu_id[j] == cpu_id[j], OR the oracle score of gpu_id[j] is within
 //       tol of cpu_score[j] (a legitimate near-tie that FP32 rounding may
 //       reorder).
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <unordered_map>
@@ -39,6 +40,7 @@ void require_gpu() {
 
 const Metric kAllMetrics[] = {Metric::kL2, Metric::kInnerProduct, Metric::kCosine};
 const DistanceKernel kAllKernels[] = {DistanceKernel::kNaive, DistanceKernel::kTiled};
+const TopKAlgorithm kAllTopK[] = {TopKAlgorithm::kSort, TopKAlgorithm::kAuto};
 
 IndexConfig gpu_config(std::size_t d, Metric m) {
   IndexConfig c;
@@ -118,15 +120,18 @@ void check_against_cpu(std::size_t n, std::size_t d, std::size_t nq, std::size_t
   CpuFlatIndex cpu(d, m);
   cpu.add_with_ids(wi::view(ds.base, d), IdView{ds.ids.data(), ds.ids.size()});
   const auto rc = cpu.search(wi::view(queries, d), with_k(static_cast<std::int64_t>(k)));
-  for (DistanceKernel kern : kAllKernels) {  // every GPU check runs on both kernels
-    IndexConfig cfg = gpu_config(d, m);
-    cfg.max_workspace_bytes = workspace;
-    cfg.cuda_block_size = block;
-    cfg.distance_kernel = kern;
-    cuda::GpuFlatIndex gpu(cfg);
-    gpu.add_with_ids(wi::view(ds.base, d), IdView{ds.ids.data(), ds.ids.size()});
-    const auto rg = gpu.search(wi::view(queries, d), with_k(static_cast<std::int64_t>(k)));
-    expect_match(m, ds, queries, rc, rg);
+  for (DistanceKernel kern : kAllKernels) {  // every GPU check runs on every kernel x top-k pair
+    for (TopKAlgorithm topk : kAllTopK) {
+      IndexConfig cfg = gpu_config(d, m);
+      cfg.max_workspace_bytes = workspace;
+      cfg.cuda_block_size = block;
+      cfg.distance_kernel = kern;
+      cfg.topk_algorithm = topk;
+      cuda::GpuFlatIndex gpu(cfg);
+      gpu.add_with_ids(wi::view(ds.base, d), IdView{ds.ids.data(), ds.ids.size()});
+      const auto rg = gpu.search(wi::view(queries, d), with_k(static_cast<std::int64_t>(k)));
+      expect_match(m, ds, queries, rc, rg);
+    }
   }
 }
 
@@ -160,6 +165,59 @@ WI_TEST(tiled_kernel_bit_identical_to_naive) {
         }
       }
     }
+  }
+}
+
+// The bitonic select and the CUB stable sort order by the same strict total
+// order (score, then rank = ascending ID), so their outputs must be identical.
+// Shapes cover one partial chunk (n < 2048), exactly one chunk, one element
+// over, and multi-pass reductions (n = 200000 with k = 512 takes 5 passes);
+// k covers 1, a non-power of two, the 512 limit and 513 (falls back to sort).
+WI_TEST(bitonic_topk_identical_to_sort) {
+  require_gpu();
+  const std::size_t shapes[][4] = {{100, 16, 3, 10},   {2048, 8, 4, 64},    {2049, 8, 4, 1},
+                                   {5000, 33, 5, 100}, {200000, 8, 3, 512}, {3000, 4, 2, 513},
+                                   {40, 3, 70, 50},    {1, 2, 2, 7}};
+  for (const auto& sh : shapes) {
+    const std::size_t n = sh[0], d = sh[1], nq = sh[2], k = sh[3];
+    const auto base = wi::random_matrix(n, d, 31 + n);
+    const auto queries = wi::random_matrix(nq, d, 37 + nq);
+    for (Metric m : kAllMetrics) {
+      SearchResult r[2];
+      for (int v = 0; v < 2; ++v) {
+        IndexConfig cfg = gpu_config(d, m);
+        cfg.topk_algorithm = kAllTopK[v];
+        cuda::GpuFlatIndex gpu(cfg);
+        gpu.add(wi::view(base, d));
+        r[v] = gpu.search(wi::view(queries, d), with_k(static_cast<std::int64_t>(k)));
+      }
+      for (std::size_t i = 0; i < r[0].scores.size(); ++i) {
+        if (r[0].scores[i] != r[1].scores[i] || r[0].ids[i] != r[1].ids[i]) {
+          WI_FAIL("sort/bitonic mismatch: metric " << metric_name(m) << " n=" << n << " k=" << k << " slot "
+                                                   << i << ": " << r[0].scores[i] << "/" << r[0].ids[i]
+                                                   << " vs " << r[1].scores[i] << "/" << r[1].ids[i]);
+        }
+      }
+    }
+  }
+}
+
+WI_TEST(bitonic_ties_and_duplicates_by_id) {
+  require_gpu();
+  // 5000 identical vectors with shuffled IDs: every score ties, so the answer
+  // is purely the k smallest IDs, across chunk and pass boundaries.
+  const std::size_t n = 5000, d = 4, k = 300;
+  std::vector<float> base(n * d, 0.5f);
+  std::vector<idx_t> ids(n);
+  for (std::size_t i = 0; i < n; ++i) ids[i] = static_cast<idx_t>((i * 7919) % 15000);
+  for (Metric m : kAllMetrics) {
+    cuda::GpuFlatIndex gpu(gpu_config(d, m));
+    gpu.add_with_ids(wi::view(base, d), IdView{ids.data(), ids.size()});
+    const std::vector<float> q = {0.1f, 0.2f, 0.3f, 0.4f};
+    const auto r = gpu.search(wi::view(q, d), with_k(static_cast<std::int64_t>(k)));
+    std::vector<idx_t> expect(ids);
+    std::sort(expect.begin(), expect.end());
+    for (std::size_t j = 0; j < k; ++j) WI_CHECK_EQ(r.id(0, j), expect[j]);
   }
 }
 

@@ -84,6 +84,25 @@ n = 10⁶, d = 128, 16-query tile): sectors per load request 16.45 → 4.00; DRA
 sort is unchanged in this step and is now 92% of GPU time, so total GPU time per tile
 improved about 2.0×.
 
+## Phase 1 step 2: multi-pass bitonic chunk select (`chunk_topk_kernel`)
+
+> **Status:** written on branch `phase1-topk`; GPU correctness and profiling pending.
+> `IndexConfig::topk_algorithm = TopKAlgorithm::kAuto` (default) uses it for k ≤ 512;
+> `kSort` (Python `topk="sort"`) keeps the Phase 0 CUB sort for comparison and for k > 512.
+
+| Aspect | Design |
+|---|---|
+| Pass | One block (512 threads) per (query, 2,048-score chunk). The chunk is loaded into shared memory (16 KB of keys + ranks), sorted best-first with a bitonic network (66 compare-exchange stages), and its best `kp = next_pow2(k)` pairs are written out |
+| Passes | Each pass shrinks a row by 2048 / kp ≥ 4×. Passes repeat until one chunk remains. Example: n = 10⁶, k = 10 → 489 chunks × 16 = 7,824 candidates → 4 chunks → 1 chunk (3 passes) |
+| Parallelism | First pass at n = 10⁶ with a 32-query tile: 489 × 32 ≈ 15,600 blocks, versus 32 segments for CUB |
+| Order | (better score, then smaller rank); rank = ascending-ID position, so results are **identical** to the stable CUB sort. Enforced by `bitonic_topk_identical_to_sort` and `test_bitonic_equals_sort` |
+| Padding | Out-of-range slots enter as (worst score, rank INT32_MAX) and become (worst score, ID −1) in the final gather |
+| Workspace | Score row (4n) + two ping-pong candidate buffers (2 × 8 × ⌈n/2048⌉ × kp bytes per query): about 4.1 MB per query at n = 10⁶, k = 10, versus about 16 MB plus CUB temp for the sort. So query tiles grow from 16 to the whole batch |
+
+Expected effect (to be measured): CUB sort ≈ 7 ms per 16-query tile → a small fraction of
+that; total GPU time then dominated by the 0.59 ms scoring kernel. Step 3 (fusing scoring and
+selection) would remove the score row entirely.
+
 ## Replacement roadmap (Phase 1)
 
 Each step is measured against the Phase 0 baseline and the CPU oracle, one change at a time.
@@ -93,7 +112,7 @@ Each step is measured against the Phase 0 baseline and the CPU oracle, one chang
 | 1 ✅ | **Coalesced, shared-memory tiled scoring** (done: 13.7×): a block loads a `T_x × d_tile` database tile and a `T_q × d_tile` query tile into shared memory and computes a `T_q × T_x` score tile (GEMM-like) | Database rows reused across queries; coalesced loads | DRAM bytes per score, sectors per request |
 | 2 | **Vectorised loads** (`float4` when `d % 4 == 0` and aligned, scalar tail otherwise) | Fewer load instructions, better sector use | `ld.global.v4`, memory throughput |
 | 3 | **Warp-level reductions** (`__shfl_down_sync`) for large `d` with one warp per pair | Parallelism when `n` is small and `d` is large | Kernel time vs `d` |
-| 4 | **Warp-level Top-K:** each warp keeps a sorted register queue of size `k ≤ 32·m` and merges candidates with shuffles (bitonic merge) | Removes the full sort; O(n) selection with a small constant | Top-K time vs `k`, `n` |
+| 4 ⏳ | **Warp-level Top-K** (implemented as the bitonic chunk select above): each warp keeps a sorted register queue of size `k ≤ 32·m` and merges candidates with shuffles (bitonic merge) | Removes the full sort; O(n) selection with a small constant | Top-K time vs `k`, `n` |
 | 5 | **Block-level merge:** per-warp lists merged in shared memory; bank-conflict-free layout (padding / swizzle) | Supports larger `k`; fewer global writes | Bank-conflict metrics |
 | 6 | **Fused distance + Top-K:** scores never leave registers or shared memory; one pass produces per-block candidates, then a small merge | Workspace O(nq·k·blocks) instead of O(nq·n); large `n` becomes feasible | Workspace bytes, end-to-end QPS at n = 10⁷ |
 | 7 | **Mixed precision** (FP16/BF16 storage with FP32 accumulation; optional tensor-core GEMM for scoring) | Bandwidth and capacity gains | Recall@k vs FP32 oracle, error bounds |

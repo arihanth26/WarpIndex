@@ -37,14 +37,15 @@ def _assert_close(base, q, metric, s, i, s_ref, i_ref):
                 assert abs(full[r, i[r, j]] - s_ref[r, j]) <= tol
 
 
+@pytest.mark.parametrize("topk", ["auto", "sort"])
 @pytest.mark.parametrize("kernel", ["tiled", "naive"])
 @pytest.mark.parametrize("metric", ref.METRICS)
 @pytest.mark.parametrize("n,d,nq,k", [(10000, 128, 32, 10), (777, 129, 5, 100), (50, 3, 3, 64)])
-def test_gpu_matches_reference(metric, n, d, nq, k, kernel):
+def test_gpu_matches_reference(metric, n, d, nq, k, kernel, topk):
     rng = np.random.default_rng(n + d)
     base = rng.uniform(-1, 1, (n, d)).astype(np.float32)
     q = rng.uniform(-1, 1, (nq, d)).astype(np.float32)
-    idx = warpindex.FlatIndex(dimension=d, metric=metric, device="cuda:0", distance_kernel=kernel)
+    idx = warpindex.FlatIndex(dimension=d, metric=metric, device="cuda:0", distance_kernel=kernel, topk=topk)
     idx.add(base)
     s, i = idx.search(q, k=k)
     s_ref, i_ref = ref.exact_search(base, q, k, metric)
@@ -73,6 +74,21 @@ def test_tiled_equals_naive_bitwise():
             idx = warpindex.FlatIndex(dimension=70, metric=metric, device="cuda:0", distance_kernel=kernel)
             idx.add(base)
             out.append(idx.search(q, k=513))
+        np.testing.assert_array_equal(out[0][0], out[1][0])
+        np.testing.assert_array_equal(out[0][1], out[1][1])
+
+
+@pytest.mark.parametrize("k", [1, 10, 333, 512, 600])
+def test_bitonic_equals_sort(k):
+    rng = np.random.default_rng(k)
+    base = rng.uniform(-1, 1, (50000, 16)).astype(np.float32)
+    q = rng.uniform(-1, 1, (9, 16)).astype(np.float32)
+    for metric in ref.METRICS:
+        out = []
+        for topk in ("sort", "auto"):
+            idx = warpindex.FlatIndex(dimension=16, metric=metric, device="cuda:0", topk=topk)
+            idx.add(base)
+            out.append(idx.search(q, k=k))
         np.testing.assert_array_equal(out[0][0], out[1][0])
         np.testing.assert_array_equal(out[0][1], out[1][1])
 

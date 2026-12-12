@@ -114,3 +114,147 @@ void topk_select(Metric metric, const float* scores, std::int64_t nq, std::int64
 }
 
 }  // namespace warpindex::cuda
+
+// ============================================================================
+// Phase 1 step 2: multi-pass bitonic chunk select (see topk.cuh).
+//
+// STATUS: Phase 1 work in progress. Compiles in CI; GPU correctness pending.
+//
+// Why: the Phase 0 profile showed the CUB segmented sort at 18.75% occupancy
+// (one segment per query, 16 segments per tile on a 132-SM GPU) and 92% of GPU
+// time once scoring was tiled. Here every query row is split into many
+// 2048-element chunks, so a 16-query tile at n = 1e6 launches ~7800 blocks in
+// the first pass, and only kp (not n) elements per chunk survive.
+// ============================================================================
+namespace warpindex::cuda {
+
+namespace {
+
+constexpr int kSelectThreads = 512;
+constexpr int kChunk = static_cast<int>(kBitonicChunk);
+constexpr std::int32_t kNoRank = std::numeric_limits<std::int32_t>::max();
+
+// (a, ra) ranks strictly before (b, rb): better score first, then smaller rank.
+template <bool Higher>
+__device__ __forceinline__ bool ranks_before(float a, std::int32_t ra, float b, std::int32_t rb) {
+  if (a != b) return Higher ? a > b : a < b;
+  return ra < rb;
+}
+
+// grid = (chunks per row, rows); block = kSelectThreads.
+template <bool Higher>
+__global__ void __launch_bounds__(kSelectThreads)
+    chunk_topk_kernel(const float* __restrict__ keys_in, const std::int32_t* __restrict__ ranks_in,
+                      std::int64_t seg_len, std::int64_t in_stride, int kp, float* __restrict__ keys_out,
+                      std::int32_t* __restrict__ ranks_out, std::int64_t out_stride) {
+  __shared__ float sk[kChunk];
+  __shared__ std::int32_t sr[kChunk];
+  const std::int64_t q = blockIdx.y;
+  const std::int64_t base = static_cast<std::int64_t>(blockIdx.x) * kChunk;
+  const float sentinel =
+      Higher ? -std::numeric_limits<float>::infinity() : std::numeric_limits<float>::infinity();
+
+  for (int i = threadIdx.x; i < kChunk; i += blockDim.x) {
+    const std::int64_t idx = base + i;
+    if (idx < seg_len) {  // bounds check: last chunk may be partial
+      sk[i] = keys_in[q * in_stride + idx];
+      sr[i] = ranks_in != nullptr ? ranks_in[q * in_stride + idx] : static_cast<std::int32_t>(idx);
+    } else {
+      sk[i] = sentinel;
+      sr[i] = kNoRank;
+    }
+  }
+
+  // Bitonic sort of kChunk elements, best first.
+  for (int size = 2; size <= kChunk; size <<= 1) {
+    for (int stride = size >> 1; stride > 0; stride >>= 1) {
+      __syncthreads();
+      for (int t = threadIdx.x; t < kChunk / 2; t += blockDim.x) {
+        const int lo = 2 * stride * (t / stride) + (t % stride);
+        const int hi = lo + stride;
+        const float a = sk[lo], b = sk[hi];
+        const std::int32_t ra = sr[lo], rb = sr[hi];
+        const bool ascending = (lo & size) == 0;
+        const bool swap = ascending ? ranks_before<Higher>(b, rb, a, ra) : ranks_before<Higher>(a, ra, b, rb);
+        if (swap) {
+          sk[lo] = b;
+          sk[hi] = a;
+          sr[lo] = rb;
+          sr[hi] = ra;
+        }
+      }
+    }
+  }
+  __syncthreads();
+
+  for (int i = threadIdx.x; i < kp; i += blockDim.x) {
+    const std::int64_t o = q * out_stride + static_cast<std::int64_t>(blockIdx.x) * kp + i;
+    keys_out[o] = sk[i];
+    ranks_out[o] = sr[i];
+  }
+}
+
+// One thread per output slot (q, j): rank -> ID, sentinel -> padding.
+__global__ void gather_selected_kernel(const float* __restrict__ keys, const std::int32_t* __restrict__ ranks,
+                                       std::int64_t stride, const idx_t* __restrict__ ids_by_rank,
+                                       std::int64_t nq, std::int64_t k, float pad_score,
+                                       float* __restrict__ out_scores, idx_t* __restrict__ out_ids) {
+  const std::int64_t i = static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i >= nq * k) return;  // bounds check
+  const std::int64_t q = i / k, j = i % k;
+  const std::int32_t r = ranks[q * stride + j];
+  if (r == kNoRank) {
+    out_scores[i] = pad_score;
+    out_ids[i] = kInvalidId;
+  } else {
+    out_scores[i] = keys[q * stride + j];
+    out_ids[i] = ids_by_rank[r];
+  }
+}
+
+}  // namespace
+
+void topk_select_bitonic(Metric metric, const float* scores, std::int64_t nq, std::int64_t n, std::int64_t k,
+                         const idx_t* ids_by_rank, float* keys_a, std::int32_t* ranks_a, float* keys_b,
+                         std::int32_t* ranks_b, float* out_scores, idx_t* out_ids, cudaStream_t stream) {
+  if (nq == 0 || k == 0) return;
+  if (!bitonic_topk_supported(k)) throw InvalidArgument("topk_select_bitonic: k must be in [1, 512]");
+  if (nq > 65535) throw InvalidArgument("topk_select_bitonic: nq tile must be <= 65535");
+  const std::int64_t kp = bitonic_kp(k);
+  const std::int64_t stride = bitonic_candidates(n, k);  // fixed stride for both scratch buffers
+
+  const float* in_k = scores;
+  const std::int32_t* in_r = nullptr;  // first pass: rank = position
+  std::int64_t in_stride = n, seg = n;
+  float* out_k = keys_a;
+  std::int32_t* out_r = ranks_a;
+  for (;;) {
+    const std::int64_t chunks = (seg + kBitonicChunk - 1) / kBitonicChunk;
+    if (chunks > std::numeric_limits<int>::max())
+      throw ResourceLimitExceeded("bitonic select: grid too large");
+    const dim3 grid(static_cast<unsigned>(chunks), static_cast<unsigned>(nq), 1);
+    if (higher_is_better(metric)) {
+      chunk_topk_kernel<true><<<grid, kSelectThreads, 0, stream>>>(
+          in_k, in_r, seg, in_stride, static_cast<int>(kp), out_k, out_r, stride);
+    } else {
+      chunk_topk_kernel<false><<<grid, kSelectThreads, 0, stream>>>(
+          in_k, in_r, seg, in_stride, static_cast<int>(kp), out_k, out_r, stride);
+    }
+    WARPINDEX_CUDA_CHECK_LAUNCH();
+    in_k = out_k;
+    in_r = out_r;
+    in_stride = stride;
+    seg = chunks * kp;
+    if (chunks == 1) break;  // one sorted chunk left: its first kp entries are the top kp
+    out_k = (out_k == keys_a) ? keys_b : keys_a;
+    out_r = (out_r == ranks_a) ? ranks_b : ranks_a;
+  }
+
+  const std::int64_t items = nq * k;
+  const std::int64_t blocks = (items + 255) / 256;
+  gather_selected_kernel<<<static_cast<unsigned>(blocks), 256, 0, stream>>>(
+      in_k, in_r, in_stride, ids_by_rank, nq, k, worst_score(metric), out_scores, out_ids);
+  WARPINDEX_CUDA_CHECK_LAUNCH();
+}
+
+}  // namespace warpindex::cuda

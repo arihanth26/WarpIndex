@@ -14,7 +14,7 @@ class WarpIndexFlat(SearchBackend):
     kind = "exact"
 
     def __init__(self, metric: str, device: str = "cpu", max_workspace_bytes: int = 512 << 20,
-                 distance_kernel: str = "tiled") -> None:
+                 distance_kernel: str = "tiled", topk: str = "auto") -> None:
         super().__init__(metric, device)
         try:
             import warpindex
@@ -26,8 +26,10 @@ class WarpIndexFlat(SearchBackend):
             raise BaselineUnavailable("no CUDA build or no visible GPU")
         self._wi = warpindex
         self.distance_kernel = distance_kernel
+        self.topk = topk
         if device.startswith("cuda"):
-            self.name = "warpindex-flat-cuda" + ("" if distance_kernel == "tiled" else f"-{distance_kernel}")
+            self.name = ("warpindex-flat-cuda" + ("" if distance_kernel == "tiled" else f"-{distance_kernel}")
+                         + ("" if topk == "auto" else f"-{topk}"))
         else:
             self.name = "warpindex-flat-cpu"
         self.max_workspace_bytes = max_workspace_bytes
@@ -38,6 +40,7 @@ class WarpIndexFlat(SearchBackend):
         self.index = self._wi.FlatIndex(
             dimension=base.shape[1], metric=self.metric, device=self.device,
             max_workspace_bytes=self.max_workspace_bytes, distance_kernel=self.distance_kernel,
+            topk=self.topk,
         )
         self.index.add(base)
 

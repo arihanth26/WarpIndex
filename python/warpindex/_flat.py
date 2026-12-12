@@ -29,6 +29,9 @@ class FlatIndex:
     distance_kernel:
         CUDA only: ``"tiled"`` (default, Phase 1 shared-memory kernel) or
         ``"naive"`` (Phase 0 reference kernel). Both give bit-identical scores.
+    topk:
+        CUDA only: ``"auto"`` (default; bitonic chunk select for k <= 512,
+        else full sort) or ``"sort"`` (Phase 0 CUB sort). Identical results.
 
     Examples
     --------
@@ -47,6 +50,7 @@ class FlatIndex:
         max_workspace_bytes: int = 512 << 20,
         cuda_block_size: int = 256,
         distance_kernel: str = "tiled",
+        topk: str = "auto",
     ) -> None:
         native = _native.require()
         if isinstance(dimension, bool) or not isinstance(dimension, (int, np.integer)):
@@ -56,6 +60,7 @@ class FlatIndex:
         self._index = native.NativeFlatIndex(
             int(dimension), str(metric), str(device), int(max_workspace_bytes), int(cuda_block_size),
             str(distance_kernel),
+            str(topk),
         )
         self.last_timings: Optional[dict] = None
 

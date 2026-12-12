@@ -48,4 +48,42 @@ void topk_select(Metric metric, const float* scores, std::int64_t nq, std::int64
                  const idx_t* ids_by_rank, TopKWorkspace& ws, float* out_scores, idx_t* out_ids,
                  int block_size, cudaStream_t stream);
 
+// ----------------------------------------------------------------------------
+// Phase 1 step 2: multi-pass bitonic chunk select.
+//
+// Pass: each block loads a chunk of kBitonicChunk (score, rank) pairs of one
+// query into shared memory, bitonic-sorts it by (better score, then smaller
+// rank), and writes its best kp = next_pow2(k) pairs. Each pass shrinks a row
+// by kBitonicChunk / kp >= 4x; passes repeat until one chunk remains, whose
+// first k entries are the answer. Ranks are ascending-ID order, so the result
+// is identical to the stable CUB sort (a strict total order has one answer).
+// ----------------------------------------------------------------------------
+inline constexpr std::int64_t kBitonicChunk = 2048;
+inline constexpr std::int64_t kBitonicMaxK = 512;
+
+/// True if the bitonic path handles this k (1 <= k <= 512).
+inline bool bitonic_topk_supported(std::int64_t k) noexcept {
+  return k >= 1 && k <= kBitonicMaxK;
+}
+
+/// Smallest power of two >= k (k >= 1).
+inline std::int64_t bitonic_kp(std::int64_t k) noexcept {
+  std::int64_t p = 1;
+  while (p < k) p <<= 1;
+  return p;
+}
+
+/// Candidate slots per query after the first pass (the largest intermediate).
+inline std::int64_t bitonic_candidates(std::int64_t n, std::int64_t k) noexcept {
+  return ((n + kBitonicChunk - 1) / kBitonicChunk) * bitonic_kp(k);
+}
+
+/// Selects the best k of each row of `scores` (nq x n, rank order) into
+/// out_scores / out_ids (nq x k, device). Scratch: two ping-pong candidate
+/// buffers of nq * bitonic_candidates(n, k) keys and ranks each.
+/// Requires bitonic_topk_supported(k) and nq <= 65535.
+void topk_select_bitonic(Metric metric, const float* scores, std::int64_t nq, std::int64_t n, std::int64_t k,
+                         const idx_t* ids_by_rank, float* keys_a, std::int32_t* ranks_a, float* keys_b,
+                         std::int32_t* ranks_b, float* out_scores, idx_t* out_ids, cudaStream_t stream);
+
 }  // namespace warpindex::cuda

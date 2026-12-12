@@ -54,6 +54,10 @@ WI_TEST(distance_kernel_parsing) {
   WI_CHECK_EQ(std::string(distance_kernel_name(DistanceKernel::kTiled)), std::string("tiled"));
   IndexConfig c;
   WI_CHECK(c.distance_kernel == DistanceKernel::kTiled);  // default
+  WI_CHECK(parse_topk_algorithm("Sort") == TopKAlgorithm::kSort);
+  WI_CHECK(parse_topk_algorithm("auto") == TopKAlgorithm::kAuto);
+  WI_CHECK_THROWS_AS(parse_topk_algorithm("radix"), InvalidArgument);
+  WI_CHECK(c.topk_algorithm == TopKAlgorithm::kAuto);  // default
 }
 
 WI_TEST(factory_cpu) {
