@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-12 (Phase 0 GPU-validated; Phase 1 step 1 tiled kernel validated)._
+_Last updated: 2026-12-12 (Phase 0 GPU-validated; Phase 1 steps 1–2 validated)._
 
 Labels: **validated** = built and tested here · **unvalidated** = written but not
 compiled and/or not executed · **planned** = not written.
@@ -32,8 +32,10 @@ hardware with `cuda/12.6.1`, Spack GCC 12.3.0 and `python/3.11.9`, partition `ic
 scoring kernel 8.06 → 0.587 ms, DRAM 12.1 → 0.516 GB per tile; the CUB sort is now 92% of GPU
 time. See docs/experiments/PHASE1_STEP1_PROFILE_H100.md.
 
-**Phase 1 step 2 (bitonic Top-K, branch `phase1-topk`):** written; CPU build, tests and CUDA
-syntax checks pass; GPU correctness and profiling pending.
+**Phase 1 step 2 (bitonic Top-K):** correctness passed on H100 (7707509) and V100 (7707510),
+117 Python tests, identical to the CUB sort. Profiled on H100 (7707511): GPU time per 32-query
+batch 15.29 ms (step 1) → 2.92 ms, ≈10.4× vs Phase 0 (30.37 ms). See
+docs/experiments/PHASE1_STEP2_PROFILE_H100.md.
 
 The smoke run checks the pipeline only; its timings are not reported as results.
 **No performance results have been published yet** (the standard-profile baseline is pending).
