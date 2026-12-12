@@ -156,3 +156,156 @@ void launch_flat_scores(Metric metric, const FlatScoreArgs& args, const Distance
 }
 
 }  // namespace warpindex::cuda
+
+// ============================================================================
+// Phase 1: tiled, coalesced scoring kernel.
+//
+// STATUS: Phase 1 work in progress. Compiles in CI; correctness on GPU pending.
+//
+// Block tile: kBQ = 32 queries x kBX = 64 database vectors (ranks), stepping
+// over dimensions kBD = 32 at a time through shared memory.
+//
+// Thread layout: blockDim = (32, 8). Lane tx (0..31) and warp ty (0..7).
+//   * Loads: lane tx loads dimension d0 + tx of a row, so a warp reads 32
+//     consecutive floats of ONE row: a coalesced 128-byte request (vs one
+//     32-byte sector per lane in the naive kernel). Rows are gathered through
+//     rank_to_row once per block into shared memory.
+//   * Reuse: each vector tile in shared memory is used by all 32 queries of
+//     the block, so database bytes read from DRAM drop by up to 32x relative
+//     to one pass per query.
+//   * Compute: each thread owns a 4 (queries ty + 8i) x 2 (vectors tx + 32j)
+//     register tile. Within a warp, query reads are broadcasts and vector
+//     reads are consecutive: no shared-memory bank conflicts. Tiles are padded
+//     (+1 column) so the transposing stores are conflict-free as well.
+//   * Numerics: the k-loop visits real dimensions 0..d-1 in order with the
+//     same fmaf sequence as the naive kernels (no padded terms are added), so
+//     scores are bit-identical to kNaive.
+// ============================================================================
+namespace warpindex::cuda {
+
+namespace {
+
+constexpr int kBQ = 32;
+constexpr int kBX = 64;
+constexpr int kBD = 32;
+constexpr int kWarpsQ = 8;          // blockDim.y
+constexpr int kLanes = 32;          // blockDim.x
+constexpr int kTQ = kBQ / kWarpsQ;  // 4 queries per thread
+constexpr int kTX = kBX / kLanes;   // 2 vectors per thread
+static_assert(kBD == kLanes, "one lane per dimension in a load step");
+
+template <Metric M>
+__global__ void __launch_bounds__(kLanes* kWarpsQ) tiled_scores_kernel(FlatScoreArgs a) {
+  __shared__ float qs[kBD][kBQ + 1];
+  __shared__ float xs[kBD][kBX + 1];
+  __shared__ std::int64_t rows[kBX];
+
+  const int tx = threadIdx.x;
+  const int ty = threadIdx.y;
+  const int tid = ty * kLanes + tx;
+  const std::int64_t r0 = static_cast<std::int64_t>(blockIdx.x) * kBX;
+  const std::int64_t q0 = static_cast<std::int64_t>(blockIdx.y) * kBQ;
+
+  for (int i = tid; i < kBX; i += kLanes * kWarpsQ) {
+    const std::int64_t r = r0 + i;
+    rows[i] = r < a.n ? static_cast<std::int64_t>(a.rank_to_row[r]) : -1;  // bounds check
+  }
+  __syncthreads();
+
+  float acc[kTQ][kTX];
+#pragma unroll
+  for (int i = 0; i < kTQ; ++i) {
+#pragma unroll
+    for (int j = 0; j < kTX; ++j) acc[i][j] = 0.0f;
+  }
+
+  for (std::int64_t d0 = 0; d0 < a.d; d0 += kBD) {
+    const std::int64_t dim = d0 + tx;
+    const bool dim_ok = dim < a.d;
+#pragma unroll
+    for (int i = 0; i < kBX / kWarpsQ; ++i) {
+      const int rl = ty + kWarpsQ * i;
+      const std::int64_t row = rows[rl];
+      xs[tx][rl] = (row >= 0 && dim_ok) ? a.base[row * a.d + dim] : 0.0f;
+    }
+#pragma unroll
+    for (int i = 0; i < kBQ / kWarpsQ; ++i) {
+      const int ql = ty + kWarpsQ * i;
+      const std::int64_t q = q0 + ql;
+      qs[tx][ql] = (q < a.nq && dim_ok) ? a.queries[q * a.d + dim] : 0.0f;
+    }
+    __syncthreads();
+
+    const int kmax = static_cast<int>(a.d - d0 < kBD ? a.d - d0 : kBD);
+#pragma unroll 8
+    for (int k = 0; k < kmax; ++k) {
+      float qv[kTQ];
+      float xv[kTX];
+#pragma unroll
+      for (int i = 0; i < kTQ; ++i) qv[i] = qs[k][ty + kWarpsQ * i];
+#pragma unroll
+      for (int j = 0; j < kTX; ++j) xv[j] = xs[k][tx + kLanes * j];
+#pragma unroll
+      for (int i = 0; i < kTQ; ++i) {
+#pragma unroll
+        for (int j = 0; j < kTX; ++j) {
+          if (M == Metric::kL2) {
+            const float diff = qv[i] - xv[j];
+            acc[i][j] = fmaf(diff, diff, acc[i][j]);
+          } else {
+            acc[i][j] = fmaf(qv[i], xv[j], acc[i][j]);
+          }
+        }
+      }
+    }
+    __syncthreads();
+  }
+
+#pragma unroll
+  for (int i = 0; i < kTQ; ++i) {
+    const std::int64_t q = q0 + ty + kWarpsQ * i;
+    if (q >= a.nq) continue;  // bounds check
+#pragma unroll
+    for (int j = 0; j < kTX; ++j) {
+      const int rl = tx + kLanes * j;
+      const std::int64_t r = r0 + rl;
+      if (r >= a.n) continue;  // bounds check
+      float s = acc[i][j];
+      if (M == Metric::kCosine) {
+        const float denom = a.query_norms[q] * a.base_norms[rows[rl]];
+        s = denom == 0.0f ? 0.0f : s / denom;
+      }
+      a.out[q * a.n + r] = s == 0.0f ? 0.0f : s;  // normalise -0.0
+    }
+  }
+}
+
+}  // namespace
+
+void launch_flat_scores_tiled(Metric metric, const FlatScoreArgs& args, cudaStream_t stream) {
+  if (args.n == 0 || args.nq == 0) return;
+  if (metric == Metric::kCosine && (args.base_norms == nullptr || args.query_norms == nullptr)) {
+    throw InvalidArgument("launch_flat_scores_tiled: cosine requires base and query norms");
+  }
+  const std::int64_t gx = (args.n + kBX - 1) / kBX;
+  const std::int64_t gy = (args.nq + kBQ - 1) / kBQ;
+  if (gx > std::numeric_limits<int>::max() || gy > 65535) {
+    throw ResourceLimitExceeded("launch_flat_scores_tiled: grid too large");
+  }
+  const dim3 grid(static_cast<unsigned>(gx), static_cast<unsigned>(gy), 1);
+  const dim3 block(kLanes, kWarpsQ, 1);
+  switch (metric) {
+    case Metric::kL2:
+      tiled_scores_kernel<Metric::kL2><<<grid, block, 0, stream>>>(args);
+      break;
+    case Metric::kInnerProduct:
+      tiled_scores_kernel<Metric::kInnerProduct><<<grid, block, 0, stream>>>(args);
+      break;
+    case Metric::kCosine:
+      tiled_scores_kernel<Metric::kCosine><<<grid, block, 0, stream>>>(args);
+      break;
+  }
+  WARPINDEX_CUDA_CHECK_LAUNCH();
+}
+
+}  // namespace warpindex::cuda

@@ -62,6 +62,27 @@ queries. That is the main scalability limit of Phase 0.
 geometrically (1.5×) into fresh buffers and commits only after every device operation has
 succeeded. Search workspaces are allocated per call; Phase 3 replaces that with pooling.
 
+## Phase 1 step 1: tiled, coalesced scoring kernel (`tiled_scores_kernel`)
+
+> **Status:** written on branch `phase1-tiled-kernel`; GPU correctness and profiling pending.
+> Selected with `IndexConfig::distance_kernel = DistanceKernel::kTiled` (the new default) or
+> `distance_kernel="tiled"` in Python. `"naive"` keeps the Phase 0 kernel for comparison.
+
+| Aspect | Design |
+|---|---|
+| Block tile | 32 queries × 64 vectors; dimensions stepped 32 at a time through shared memory |
+| Threads | `blockDim = (32, 8)` = 256. Each thread owns a 4 × 2 register tile (queries `ty + 8i`, vectors `tx + 32j`) |
+| Loads | Lane `tx` loads dimension `d0 + tx`, so one warp reads 32 consecutive floats of one row: a coalesced 128-byte request. Row indices (`rank_to_row`) are gathered once per block into shared memory |
+| Reuse | Each vector tile in shared memory serves all 32 queries in the block. For a 16-query search tile, the database is read from DRAM about once instead of once per query |
+| Bank conflicts | Tiles padded by one column (`[32][33]`, `[32][65]`): the transposing stores and the compute reads are conflict-free |
+| Numerics | Same FMA sequence over dimensions `0 … d−1` as the naive kernel (no padded terms are added), so scores are **bit-identical**. This is enforced by `tiled_kernel_bit_identical_to_naive` and `test_tiled_equals_naive_bitwise` |
+| Shared memory | about 13 KB per block |
+
+Targets to check against the [Phase 0 profile](../experiments/PHASE0_PROFILE_H100.md)
+(H100, n = 10⁶, d = 128, 16-query tile): sectors per load request 16.45 → about 4; DRAM bytes
+per tile 12.1 GB → about 0.5 GB; kernel time 8.15 ms → lower (to be measured). The Top-K
+sort is unchanged in this step, so end-to-end gains are bounded until step 2.
+
 ## Replacement roadmap (Phase 1)
 
 Each step is measured against the Phase 0 baseline and the CPU oracle, one change at a time.

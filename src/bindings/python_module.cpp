@@ -50,13 +50,15 @@ py::array_t<T> to_numpy(std::vector<T>&& v, std::size_t rows, std::size_t cols) 
 }
 
 std::unique_ptr<Index> make_index(std::size_t dimension, const std::string& metric, const std::string& device,
-                                  std::size_t max_workspace_bytes, int cuda_block_size) {
+                                  std::size_t max_workspace_bytes, int cuda_block_size,
+                                  const std::string& distance_kernel) {
   IndexConfig c;
   c.dimension = dimension;
   c.metric = parse_metric(metric);
   c.device = Device::parse(device);
   c.max_workspace_bytes = max_workspace_bytes;
   c.cuda_block_size = cuda_block_size;
+  c.distance_kernel = parse_distance_kernel(distance_kernel);
   return make_flat_index(c);
 }
 
@@ -81,7 +83,8 @@ PYBIND11_MODULE(_warpindex, m) {
 
   py::class_<Index>(m, "NativeFlatIndex")
       .def(py::init(&make_index), py::arg("dimension"), py::arg("metric") = "l2", py::arg("device") = "cpu",
-           py::arg("max_workspace_bytes") = std::size_t{512} << 20, py::arg("cuda_block_size") = 256)
+           py::arg("max_workspace_bytes") = std::size_t{512} << 20, py::arg("cuda_block_size") = 256,
+           py::arg("distance_kernel") = "tiled")
       .def_property_readonly("dimension", &Index::dimension)
       .def_property_readonly("metric", [](const Index& i) { return std::string(metric_name(i.metric())); })
       .def_property_readonly("device", [](const Index& i) { return i.device().to_string(); })

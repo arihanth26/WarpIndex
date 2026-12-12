@@ -78,6 +78,8 @@ def test_errors():
         warpindex.FlatIndex(dimension=0)
     with pytest.raises(ValueError):
         warpindex.FlatIndex(dimension=4, metric="hamming")
+    with pytest.raises(ValueError):
+        warpindex.FlatIndex(dimension=4, distance_kernel="fused")
     assert len(idx) == 0
 
 

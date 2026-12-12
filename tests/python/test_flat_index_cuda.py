@@ -37,13 +37,14 @@ def _assert_close(base, q, metric, s, i, s_ref, i_ref):
                 assert abs(full[r, i[r, j]] - s_ref[r, j]) <= tol
 
 
+@pytest.mark.parametrize("kernel", ["tiled", "naive"])
 @pytest.mark.parametrize("metric", ref.METRICS)
 @pytest.mark.parametrize("n,d,nq,k", [(10000, 128, 32, 10), (777, 129, 5, 100), (50, 3, 3, 64)])
-def test_gpu_matches_reference(metric, n, d, nq, k):
+def test_gpu_matches_reference(metric, n, d, nq, k, kernel):
     rng = np.random.default_rng(n + d)
     base = rng.uniform(-1, 1, (n, d)).astype(np.float32)
     q = rng.uniform(-1, 1, (nq, d)).astype(np.float32)
-    idx = warpindex.FlatIndex(dimension=d, metric=metric, device="cuda:0")
+    idx = warpindex.FlatIndex(dimension=d, metric=metric, device="cuda:0", distance_kernel=kernel)
     idx.add(base)
     s, i = idx.search(q, k=k)
     s_ref, i_ref = ref.exact_search(base, q, k, metric)
@@ -60,6 +61,20 @@ def test_gpu_tiling_small_workspace():
     assert idx.last_timings["num_tiles"] > 1
     s_ref, i_ref = ref.exact_search(base, q, 10, "l2")
     _assert_close(base, q, "l2", s, i, s_ref, i_ref)
+
+
+def test_tiled_equals_naive_bitwise():
+    rng = np.random.default_rng(3)
+    base = rng.uniform(-1, 1, (513, 70)).astype(np.float32)
+    q = rng.uniform(-1, 1, (40, 70)).astype(np.float32)
+    for metric in ref.METRICS:
+        out = []
+        for kernel in ("naive", "tiled"):
+            idx = warpindex.FlatIndex(dimension=70, metric=metric, device="cuda:0", distance_kernel=kernel)
+            idx.add(base)
+            out.append(idx.search(q, k=513))
+        np.testing.assert_array_equal(out[0][0], out[1][0])
+        np.testing.assert_array_equal(out[0][1], out[1][1])
 
 
 def test_gpu_matches_native_cpu():

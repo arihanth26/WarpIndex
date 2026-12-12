@@ -38,6 +38,7 @@ void require_gpu() {
 }
 
 const Metric kAllMetrics[] = {Metric::kL2, Metric::kInnerProduct, Metric::kCosine};
+const DistanceKernel kAllKernels[] = {DistanceKernel::kNaive, DistanceKernel::kTiled};
 
 IndexConfig gpu_config(std::size_t d, Metric m) {
   IndexConfig c;
@@ -116,17 +117,51 @@ void check_against_cpu(std::size_t n, std::size_t d, std::size_t nq, std::size_t
   const auto queries = wi::random_matrix(nq, d, 2000 + nq);
   CpuFlatIndex cpu(d, m);
   cpu.add_with_ids(wi::view(ds.base, d), IdView{ds.ids.data(), ds.ids.size()});
-  IndexConfig cfg = gpu_config(d, m);
-  cfg.max_workspace_bytes = workspace;
-  cfg.cuda_block_size = block;
-  cuda::GpuFlatIndex gpu(cfg);
-  gpu.add_with_ids(wi::view(ds.base, d), IdView{ds.ids.data(), ds.ids.size()});
   const auto rc = cpu.search(wi::view(queries, d), with_k(static_cast<std::int64_t>(k)));
-  const auto rg = gpu.search(wi::view(queries, d), with_k(static_cast<std::int64_t>(k)));
-  expect_match(m, ds, queries, rc, rg);
+  for (DistanceKernel kern : kAllKernels) {  // every GPU check runs on both kernels
+    IndexConfig cfg = gpu_config(d, m);
+    cfg.max_workspace_bytes = workspace;
+    cfg.cuda_block_size = block;
+    cfg.distance_kernel = kern;
+    cuda::GpuFlatIndex gpu(cfg);
+    gpu.add_with_ids(wi::view(ds.base, d), IdView{ds.ids.data(), ds.ids.size()});
+    const auto rg = gpu.search(wi::view(queries, d), with_k(static_cast<std::int64_t>(k)));
+    expect_match(m, ds, queries, rc, rg);
+  }
 }
 
 }  // namespace
+
+// The tiled kernel performs the same FMA sequence as the naive kernel, so all
+// scores (and therefore the full ordering) must be bit-identical. Shapes cover
+// partial vector tiles (n % 64), partial query tiles (nq % 32, nq > 32),
+// partial dimension steps (d % 32) and d < 32.
+WI_TEST(tiled_kernel_bit_identical_to_naive) {
+  require_gpu();
+  const std::size_t shapes[][3] = {{777, 129, 37}, {64, 32, 32}, {65, 33, 33}, {1000, 1, 70}, {130, 1537, 5}};
+  for (const auto& sh : shapes) {
+    const std::size_t n = sh[0], d = sh[1], nq = sh[2];
+    const auto base = wi::random_matrix(n, d, 11 + n);
+    const auto queries = wi::random_matrix(nq, d, 13 + nq);
+    for (Metric m : kAllMetrics) {
+      SearchResult r[2];
+      for (int v = 0; v < 2; ++v) {
+        IndexConfig cfg = gpu_config(d, m);
+        cfg.distance_kernel = kAllKernels[v];
+        cuda::GpuFlatIndex gpu(cfg);
+        gpu.add(wi::view(base, d));
+        r[v] = gpu.search(wi::view(queries, d), with_k(static_cast<std::int64_t>(n)));  // full ordering
+      }
+      for (std::size_t i = 0; i < r[0].scores.size(); ++i) {
+        if (r[0].scores[i] != r[1].scores[i] || r[0].ids[i] != r[1].ids[i]) {
+          WI_FAIL("naive/tiled mismatch: metric "
+                  << metric_name(m) << " n=" << n << " d=" << d << " nq=" << nq << " slot " << i << ": "
+                  << r[0].scores[i] << "/" << r[0].ids[i] << " vs " << r[1].scores[i] << "/" << r[1].ids[i]);
+        }
+      }
+    }
+  }
+}
 
 WI_TEST(matches_cpu_small_all_metrics) {
   require_gpu();

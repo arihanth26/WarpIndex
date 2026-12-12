@@ -25,7 +25,7 @@ command -v ncu >/dev/null 2>&1 || { echo "ERROR: ncu not found (load the CUDA / 
 OUT="${WARPINDEX_PROFILE_OUT:-results/profiles}"
 mkdir -p "${OUT}"
 TAG="ncu-$(date -u +%Y%m%dT%H%M%SZ)"
-KERNELS="${WARPINDEX_NCU_KERNELS:-regex:(l2_scores|inner_product_scores|cosine_scores|row_norms|gather_topk|init_segments)_kernel|DeviceSegmentedRadixSortKernel}"
+KERNELS="${WARPINDEX_NCU_KERNELS:-regex:(l2_scores|inner_product_scores|cosine_scores|tiled_scores|row_norms|gather_topk|init_segments)_kernel|DeviceSegmentedRadixSortKernel}"
 
 # Results are written as CSV text DURING profiling (--csv --page details
 # --log-file), so no later `ncu --import` is needed. On PACE ICE (2026-12-12) the

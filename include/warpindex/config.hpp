@@ -33,6 +33,23 @@ struct Device {
   bool operator!=(const Device& o) const noexcept { return !(*this == o); }
 };
 
+/// CUDA distance-kernel implementation (CUDA backend only).
+///
+/// | Kernel   | Design                                                         | Status |
+/// |----------|----------------------------------------------------------------|--------|
+/// | kNaive   | one thread per (query, vector); uncoalesced row reads (Phase 0) | validated |
+/// | kTiled   | shared-memory tiles of 32 queries x 64 vectors x 32 dims;      | Phase 1 |
+/// |          | coalesced loads, each vector tile reused by 32 queries         |        |
+///
+/// Both accumulate each score sequentially over dimensions with the same FMA
+/// sequence, so they produce bit-identical scores.
+enum class DistanceKernel : std::uint8_t { kNaive = 0, kTiled = 1 };
+
+/// "naive" or "tiled".
+std::string_view distance_kernel_name(DistanceKernel k) noexcept;
+/// Parses "naive" / "tiled". Throws InvalidArgument.
+DistanceKernel parse_distance_kernel(std::string_view name);
+
 /// Construction-time configuration for a flat (exact) index.
 struct IndexConfig {
   std::size_t dimension = 0;      ///< Embedding dimension; must be >= 1.
@@ -46,9 +63,13 @@ struct IndexConfig {
   /// query does not fit, search throws ResourceLimitExceeded.
   std::size_t max_workspace_bytes = std::size_t{512} << 20;  // 512 MiB
 
-  /// CUDA threads per block for the naive distance kernels. Must be a positive
+  /// CUDA threads per block for the naive distance kernels (the tiled kernel
+  /// always uses 256 threads). Must be a positive
   /// multiple of 32 and <= 1024. Ignored by the CPU backend.
   int cuda_block_size = 256;
+
+  /// Which CUDA distance kernel to use. Ignored by the CPU backend.
+  DistanceKernel distance_kernel = DistanceKernel::kTiled;
 
   /// Throws InvalidArgument if any field is invalid.
   void validate() const;

@@ -33,6 +33,7 @@ struct Args {
   int warmup = 3, reps = 3;
   std::uint64_t seed = 1234;
   std::size_t workspace_mb = 512;
+  std::string kernel = "tiled";
 };
 
 std::uint64_t splitmix(std::uint64_t& s) {
@@ -82,6 +83,8 @@ bool parse(int argc, char** argv, Args& a) {
       a.seed = std::strtoull(val, nullptr, 10);
     else if (key == "--workspace-mb")
       a.workspace_mb = std::strtoull(val, nullptr, 10);
+    else if (key == "--kernel")
+      a.kernel = val;
     else
       return false;
   }
@@ -96,7 +99,8 @@ int main(int argc, char** argv) {
     std::fprintf(
         stderr,
         "usage: %s [--n N] [--d D] [--nq NQ] [--batch B] [--k K] [--metric l2|inner_product|cosine]\n"
-        "          [--device cpu|cuda:N] [--warmup W] [--reps R] [--seed S] [--workspace-mb MB]\n",
+        "          [--device cpu|cuda:N] [--warmup W] [--reps R] [--seed S] [--workspace-mb MB]\n"
+        "          [--kernel tiled|naive]\n",
         argv[0]);
     return 2;
   }
@@ -107,6 +111,7 @@ int main(int argc, char** argv) {
     cfg.metric = warpindex::parse_metric(a.metric);
     cfg.device = warpindex::Device::parse(a.device);
     cfg.max_workspace_bytes = a.workspace_mb << 20;
+    cfg.distance_kernel = warpindex::parse_distance_kernel(a.kernel);
     auto index = warpindex::make_flat_index(cfg);
 
     const auto base = uniform(a.n * a.d, a.seed);
@@ -154,15 +159,18 @@ int main(int argc, char** argv) {
     const auto st = index->stats();
     auto num = [](double v) { return v < 0 ? std::string("null") : std::to_string(v); };
     std::printf(
-        "{\"backend\":\"warpindex-flat-%s\",\"device\":\"%s\",\"metric\":\"%s\",\"n\":%zu,\"d\":%zu,"
+        "{\"backend\":\"warpindex-flat-%s\",\"distance_kernel\":\"%s\",\"device\":\"%s\",\"metric\":\"%s\","
+        "\"n\":%zu,\"d\":%zu,"
         "\"k\":%lld,\"batch_size\":%zu,\"num_queries\":%zu,\"warmup_iterations\":%d,\"repetitions\":%d,"
         "\"seed\":%llu,\"qps\":%s,\"latency_p50_ms\":%s,\"latency_p90_ms\":%s,\"latency_p95_ms\":%s,"
         "\"latency_p99_ms\":%s,\"kernel_ms\":%s,\"gpu_resident_ms\":%s,\"h2d_ms\":%s,\"d2h_ms\":%s,"
         "\"index_build_s\":%s,\"gpu_memory_bytes\":%zu,\"cpu_memory_bytes\":%zu,\"warpindex_version\":\"%s\"}"
         "\n",
-        cfg.device.type == warpindex::DeviceType::kCuda ? "cuda" : "cpu", cfg.device.to_string().c_str(),
-        std::string(warpindex::metric_name(cfg.metric)).c_str(), a.n, a.d, static_cast<long long>(a.k),
-        a.batch, total, a.warmup, a.reps, static_cast<unsigned long long>(a.seed), num(total / wall).c_str(),
+        cfg.device.type == warpindex::DeviceType::kCuda ? "cuda" : "cpu",
+        std::string(warpindex::distance_kernel_name(cfg.distance_kernel)).c_str(),
+        cfg.device.to_string().c_str(), std::string(warpindex::metric_name(cfg.metric)).c_str(), a.n, a.d,
+        static_cast<long long>(a.k), a.batch, total, a.warmup, a.reps,
+        static_cast<unsigned long long>(a.seed), num(total / wall).c_str(),
         num(percentile(lat_ms, 50)).c_str(), num(percentile(lat_ms, 90)).c_str(),
         num(percentile(lat_ms, 95)).c_str(), num(percentile(lat_ms, 99)).c_str(), num(kern).c_str(),
         num(resident).c_str(), num(h2d).c_str(), num(d2h).c_str(), num(build_s).c_str(), st.device_bytes,

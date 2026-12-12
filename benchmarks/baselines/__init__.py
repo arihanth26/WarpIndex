@@ -29,6 +29,12 @@ def _warpindex(metric, device):
     return WarpIndexFlat(metric, device)
 
 
+def _warpindex_naive(metric, device):
+    from .warpindex_backend import WarpIndexFlat
+
+    return WarpIndexFlat(metric, device, distance_kernel="naive")
+
+
 def _faiss(metric, device):
     from .faiss_flat import FaissFlat
 
@@ -46,7 +52,8 @@ def _planned(name, phase):
 REGISTRY: Dict[str, Tuple[Callable[[str, str], SearchBackend], str, str, str]] = {
     "numpy-flat": (_numpy, "cpu", "implemented", "NumPy float32 BLAS exact search"),
     "warpindex-flat-cpu": (_warpindex, "cpu", "implemented", "WarpIndex CPU reference flat index"),
-    "warpindex-flat-cuda": (_warpindex, "cuda", "unvalidated", "WarpIndex naive CUDA flat index"),
+    "warpindex-flat-cuda": (_warpindex, "cuda", "unvalidated", "WarpIndex CUDA flat index, tiled kernel (Phase 1)"),
+    "warpindex-flat-cuda-naive": (_warpindex_naive, "cuda", "implemented", "WarpIndex CUDA flat index, naive kernel (Phase 0)"),
     "faiss-flat-cpu": (_faiss, "cpu", "unvalidated", "FAISS IndexFlat (CPU)"),
     "faiss-flat-gpu": (_faiss, "cuda", "unvalidated", "FAISS GpuIndexFlat"),
     "faiss-ivf-flat": (_planned("FAISS IVF-Flat", "Phase 2"), "any", "planned", "FAISS IVF-Flat"),

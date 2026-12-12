@@ -13,7 +13,8 @@ from .base import BaselineUnavailable, SearchBackend
 class WarpIndexFlat(SearchBackend):
     kind = "exact"
 
-    def __init__(self, metric: str, device: str = "cpu", max_workspace_bytes: int = 512 << 20) -> None:
+    def __init__(self, metric: str, device: str = "cpu", max_workspace_bytes: int = 512 << 20,
+                 distance_kernel: str = "tiled") -> None:
         super().__init__(metric, device)
         try:
             import warpindex
@@ -24,7 +25,11 @@ class WarpIndexFlat(SearchBackend):
         if device.startswith("cuda") and warpindex.cuda_device_count() == 0:
             raise BaselineUnavailable("no CUDA build or no visible GPU")
         self._wi = warpindex
-        self.name = f"warpindex-flat-{'cuda' if device.startswith('cuda') else 'cpu'}"
+        self.distance_kernel = distance_kernel
+        if device.startswith("cuda"):
+            self.name = "warpindex-flat-cuda" + ("" if distance_kernel == "tiled" else f"-{distance_kernel}")
+        else:
+            self.name = "warpindex-flat-cpu"
         self.max_workspace_bytes = max_workspace_bytes
         self.index = None
         self._last: Optional[Dict[str, float]] = None
@@ -32,7 +37,7 @@ class WarpIndexFlat(SearchBackend):
     def build(self, base: np.ndarray) -> None:
         self.index = self._wi.FlatIndex(
             dimension=base.shape[1], metric=self.metric, device=self.device,
-            max_workspace_bytes=self.max_workspace_bytes,
+            max_workspace_bytes=self.max_workspace_bytes, distance_kernel=self.distance_kernel,
         )
         self.index.add(base)
 

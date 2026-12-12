@@ -272,7 +272,11 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
     args.n = static_cast<std::int64_t>(n);
     args.nq = static_cast<std::int64_t>(rows);
     args.d = static_cast<std::int64_t>(d);
-    launch_flat_scores(metric, args, im.launch, s);
+    if (im.config.distance_kernel == DistanceKernel::kTiled) {
+      launch_flat_scores_tiled(metric, args, s);
+    } else {
+      launch_flat_scores(metric, args, im.launch, s);
+    }
     if (timed) e2.record(s);
 
     TopKWorkspace ws;

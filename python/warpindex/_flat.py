@@ -26,6 +26,9 @@ class FlatIndex:
         CUDA only: bound on temporary device memory per search call.
     cuda_block_size:
         CUDA only: threads per block for the naive distance kernels.
+    distance_kernel:
+        CUDA only: ``"tiled"`` (default, Phase 1 shared-memory kernel) or
+        ``"naive"`` (Phase 0 reference kernel). Both give bit-identical scores.
 
     Examples
     --------
@@ -43,6 +46,7 @@ class FlatIndex:
         *,
         max_workspace_bytes: int = 512 << 20,
         cuda_block_size: int = 256,
+        distance_kernel: str = "tiled",
     ) -> None:
         native = _native.require()
         if isinstance(dimension, bool) or not isinstance(dimension, (int, np.integer)):
@@ -50,7 +54,8 @@ class FlatIndex:
         if dimension < 1:
             raise ValueError(f"dimension must be >= 1 (got {dimension})")
         self._index = native.NativeFlatIndex(
-            int(dimension), str(metric), str(device), int(max_workspace_bytes), int(cuda_block_size)
+            int(dimension), str(metric), str(device), int(max_workspace_bytes), int(cuda_block_size),
+            str(distance_kernel),
         )
         self.last_timings: Optional[dict] = None
 

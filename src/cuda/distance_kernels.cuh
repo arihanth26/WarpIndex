@@ -48,6 +48,11 @@ struct FlatScoreArgs {
 void launch_row_norms(const float* x, std::int64_t rows, std::int64_t d, float* out,
                       const DistanceLaunchConfig& cfg, cudaStream_t stream);
 
+/// Tiled, coalesced scoring kernel (Phase 1). Same arguments and output as
+/// launch_flat_scores; fixed 256-thread blocks; any nq <= 65535*32, any d >= 1.
+/// Produces bit-identical scores to the naive kernels (same FMA sequence).
+void launch_flat_scores_tiled(Metric metric, const FlatScoreArgs& args, cudaStream_t stream);
+
 /// Dispatches to the squared-L2 / inner-product / cosine kernel.
 /// Requires nq <= 65535 (grid.y limit); callers tile larger batches.
 void launch_flat_scores(Metric metric, const FlatScoreArgs& args, const DistanceLaunchConfig& cfg,

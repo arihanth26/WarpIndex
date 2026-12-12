@@ -40,6 +40,23 @@ Metric parse_metric(std::string_view name) {
                         "' (expected one of: l2, inner_product, cosine)");
 }
 
+std::string_view distance_kernel_name(DistanceKernel k) noexcept {
+  switch (k) {
+    case DistanceKernel::kNaive:
+      return "naive";
+    case DistanceKernel::kTiled:
+      return "tiled";
+  }
+  return "unknown";
+}
+
+DistanceKernel parse_distance_kernel(std::string_view name) {
+  const std::string n = to_lower(name);
+  if (n == "naive") return DistanceKernel::kNaive;
+  if (n == "tiled") return DistanceKernel::kTiled;
+  throw InvalidArgument("unknown distance kernel '" + std::string(name) + "' (expected 'naive' or 'tiled')");
+}
+
 Device Device::parse(std::string_view text) {
   const std::string t = to_lower(text);
   if (t == "cpu") return Device::cpu();
@@ -67,6 +84,9 @@ void IndexConfig::validate() const {
                             std::to_string(cuda_block_size) + ")");
     }
     if (max_workspace_bytes == 0) throw InvalidArgument("max_workspace_bytes must be > 0");
+    if (distance_kernel != DistanceKernel::kNaive && distance_kernel != DistanceKernel::kTiled) {
+      throw InvalidArgument("invalid distance_kernel");
+    }
   }
 }
 
