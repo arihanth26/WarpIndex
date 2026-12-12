@@ -1,0 +1,54 @@
+# IVF profile (Phase 2): recall vs throughput of approximate search.
+#
+# One clustered workload (1M x 128, the base point of the standard profile);
+# every IVF backend is built once per metric and searched at each nprobe.
+# The exact GPU flat index is included as the recall-1.0 reference point.
+# FAISS entries are recorded as "unavailable" when faiss is not installed.
+profile: ivf
+description: IVF-Flat recall/QPS sweep over nprobe on 1M clustered vectors (Phase 2).
+limits:
+  max_host_memory_gb: 48
+  max_experiments: 50
+  recall_queries: 512
+defaults:
+  seed: 1234
+  precision: fp32
+  num_queries: 2048
+  warmup_iterations: 3
+  repetitions: 3
+  base_distribution: clustered
+  query_distribution: near
+  similarity: 0.8
+backends:
+  warpindex-flat-cuda: "cuda:0"
+  warpindex-ivf-flat-cuda:
+    device: "cuda:0"
+    params: {nlist: 1024, kmeans_iters: 20}
+    search: {nprobe: [1, 2, 4, 8, 16, 32, 64, 128]}
+  faiss-ivf-flat-gpu:
+    device: "cuda:0"
+    params: {nlist: 1024, kmeans_iters: 20}
+    search: {nprobe: [1, 2, 4, 8, 16, 32, 64, 128]}
+  faiss-ivf-flat-cpu:
+    device: cpu
+    params: {nlist: 1024, kmeans_iters: 20}
+    search: {nprobe: [1, 4, 16, 64]}
+sweeps:
+  - name: nprobe_l2
+    dataset_sizes: [1000000]
+    dimensions: [128]
+    metrics: [l2]
+    batch_sizes: [128]
+    top_k: [10]
+  - name: nprobe_k100
+    dataset_sizes: [1000000]
+    dimensions: [128]
+    metrics: [l2]
+    batch_sizes: [128]
+    top_k: [100]
+  - name: nprobe_cosine
+    dataset_sizes: [1000000]
+    dimensions: [128]
+    metrics: [cosine]
+    batch_sizes: [128]
+    top_k: [10]

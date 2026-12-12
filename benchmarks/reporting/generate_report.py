@@ -128,8 +128,12 @@ def line_chart(series: Dict[str, List[Tuple[float, float]]], xlabel: str, ylabel
             parts.append(f'<circle cx="{X(x):.1f}" cy="{Y(y):.1f}" r="3" fill="{c}"><title>{html.escape(name)}: x={x:g}, y={y:,.2f}</title></circle>')
         parts.append(f'<text x="{W-20}" y="{legend_y}" class="tick" text-anchor="end" fill="{c}">{html.escape(name)}</text>')
         legend_y += 14
-    for x in sorted({p[0] for p in pts}):
-        parts.append(f'<text x="{X(x):.1f}" y="{H-B+14}" class="tick" text-anchor="middle">{x:g}</text>')
+    ticks = sorted({p[0] for p in pts})
+    if len(ticks) > 8:  # many distinct x values (e.g. recall): evenly spaced labels instead
+        lo, hi = ticks[0], ticks[-1]
+        ticks = [lo + (hi - lo) * i / 5 for i in range(6)] if not logx else ticks[:: max(1, len(ticks) // 6)]
+    for x in ticks:
+        parts.append(f'<text x="{X(x):.1f}" y="{H-B+14}" class="tick" text-anchor="middle">{x:.4g}</text>')
     parts.append("</svg>")
     return "".join(parts)
 
@@ -150,6 +154,36 @@ def scaling_section(ok: List[Dict[str, Any]], vary: str, label: str) -> str:
         title = ", ".join(f"{k}={v}" for k, v in zip(keys, g))
         out.append(f"<h4>{html.escape(title)}</h4>" + line_chart(series, label, "QPS"))
     return "".join(out) or unavailable(f"Needs at least two {label} values with other parameters fixed.")
+
+
+def pareto_section(ok: List[Dict[str, Any]]) -> str:
+    """Recall@k (x) vs QPS (y) per backend for each workload with an approximate index.
+
+    Exact backends appear as single points at their measured recall, so the
+    curves show what an approximate index trades for speed."""
+    if not any(r["backend_kind"] == "approximate" for r in ok):
+        return unavailable("No approximate index has been measured; Pareto curves need IVF runs.")
+    keys = ["metric", "k", "batch_size", "dataset.n", "dataset.d"]
+    groups: Dict[Tuple, Dict[str, List[Tuple[float, float]]]] = {}
+    has_approx = set()
+    for r in ok:
+        if r.get("recall_at_k") is None or r.get("qps") is None:
+            continue
+        f = schema.flatten(r)
+        g = tuple(f.get(k) for k in keys)
+        groups.setdefault(g, {}).setdefault(r["backend"], []).append((float(r["recall_at_k"]), r["qps"]))
+        if r["backend_kind"] == "approximate":
+            has_approx.add(g)
+    out = []
+    for g, series in groups.items():
+        if g not in has_approx:
+            continue
+        title = ", ".join(f"{k}={v}" for k, v in zip(keys, g))
+        rows = sorted(((b, x, y) for b, pts in series.items() for x, y in pts), key=lambda t: (t[0], t[1]))
+        out.append(f"<h4>{html.escape(title)}</h4>" + line_chart(series, "recall@k", "QPS", logx=False) +
+                   table([dict(backend=b, recall=x, qps=y) for b, x, y in rows],
+                         [("backend", "Backend"), ("recall", "Recall@k"), ("qps", "QPS")]))
+    return "".join(out) or unavailable("No workload had both recall and QPS for an approximate index.")
 
 
 def build_sections(records: List[Dict[str, Any]], rejected: List[str]) -> Dict[str, str]:
@@ -197,8 +231,7 @@ def build_sections(records: List[Dict[str, Any]], rejected: List[str]) -> Dict[s
     s["batch"] = scaling_section(ok, "batch_size", "batch size")
     s["dimension"] = scaling_section(ok, "dataset.d", "dimension")
     s["dataset"] = scaling_section(ok, "dataset.n", "vectors (n)")
-    approx = [r for r in ok if r["backend_kind"] == "approximate"]
-    s["pareto"] = unavailable("Only exact indexes have been measured; Pareto curves need approximate indexes (Phase 2).") if not approx else ""
+    s["pareto"] = pareto_section(ok)
     for sid, _, desc in SECTIONS:
         s.setdefault(sid, unavailable(desc))
     if rejected:

@@ -28,11 +28,14 @@ export WARPINDEX_PROFILE_OUT="${WARPINDEX_JOB_DIR}/profiles"
 "${WARPINDEX_ROOT}/scripts/profiling/monitor_cpu.sh" "${WARPINDEX_JOB_DIR}/cpu_monitor.csv" & cpu_mon=$!
 trap 'kill ${gpu_mon} ${cpu_mon} 2>/dev/null || true' EXIT
 
-# Profile each variant in WARPINDEX_PROFILE_VARIANTS, as <distance kernel>:<topk>.
+# Profile each variant in WARPINDEX_PROFILE_VARIANTS, as <distance kernel>:<topk>,
+# separated by spaces or '+' ('+' survives sbatch --export).
 # Default: the current pipeline (tiled:auto) and the previous step (tiled:sort).
-for variant in ${WARPINDEX_PROFILE_VARIANTS:-tiled:auto tiled:sort}; do
+VARIANTS="${WARPINDEX_PROFILE_VARIANTS:-tiled:auto tiled:sort}"
+for variant in ${VARIANTS//+/ }; do
   kern="${variant%%:*}"
   topk="${variant##*:}"
+  export WARPINDEX_PROFILE_TAG="${kern}-${topk}"
   # shellcheck disable=SC2086
   run_logged "nsys_${kern}_${topk}" "${WARPINDEX_ROOT}/scripts/profiling/nsys_profile.sh" \
     "${WARPINDEX_BUILD_DIR}/benchmarks/warpindex_flat_bench" --device cuda:0 --kernel "${kern}" --topk "${topk}" ${BENCH_ARGS}

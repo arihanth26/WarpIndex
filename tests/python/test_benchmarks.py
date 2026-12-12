@@ -88,7 +88,7 @@ def test_numpy_flat_ties_and_padding():
 
 
 def test_unavailable_baselines_are_reported_not_substituted():
-    for name in ("faiss-ivf-flat", "faiss-ivf-pq", "hnswlib"):
+    for name in ("faiss-ivf-pq", "hnswlib"):
         with pytest.raises(BaselineUnavailable):
             baselines.create(name, "l2", "cpu")
     with pytest.raises(BaselineUnavailable):
@@ -182,3 +182,70 @@ def test_report_rejects_invalid_records(tmp_path):
     (tmp_path / "bad.json").write_text(json.dumps(bad))
     records, rejected = generate_report.load_records([str(tmp_path / "bad.json")])
     assert records == [] and rejected
+
+
+def test_backend_specs_and_search_sweep():
+    from benchmarks.runners.run_benchmark import backend_specs
+
+    cfg = {"backends": {"numpy-flat": "cpu",
+                        "ivf": {"backend": "warpindex-ivf-flat-cpu", "device": "cpu", "params": {"nlist": 8},
+                                "search": {"nprobe": [1, 2, 8]}}}}
+    specs = backend_specs(cfg)
+    assert specs[0] == dict(label="numpy-flat", backend="numpy-flat", device="cpu", params={}, search_points=[{}])
+    assert specs[1]["backend"] == "warpindex-ivf-flat-cpu"
+    assert [p["nprobe"] for p in specs[1]["search_points"]] == [1, 2, 8]
+    assert [s["label"] for s in backend_specs(cfg, ["numpy-flat"])] == ["numpy-flat"]
+
+
+def test_exact_backend_rejects_search_params():
+    from benchmarks.baselines import create
+
+    b = create("numpy-flat", "l2", "cpu")
+    b.set_search_params()
+    with pytest.raises(ValueError):
+        b.set_search_params(nprobe=4)
+
+
+def test_pareto_section_renders_for_approximate_records():
+    from benchmarks.reporting.generate_report import pareto_section
+
+    def rec(backend, kind, recall, qps):
+        return {"backend": backend, "backend_kind": kind, "recall_at_k": recall, "qps": qps, "metric": "l2",
+                "k": 10, "batch_size": 32, "dataset": {"n": 1000, "d": 8}}
+
+    ok = [rec("ivf", "approximate", 0.5, 1000.0), rec("ivf", "approximate", 0.9, 400.0),
+          rec("flat", "exact", 1.0, 100.0)]
+    out = pareto_section(ok)
+    assert "<svg" in out and "recall@k" in out
+    assert "No approximate" in pareto_section([rec("flat", "exact", 1.0, 100.0)])
+
+
+@pytest.mark.native
+def test_ivf_profile_runs_end_to_end_on_cpu(tmp_path):
+    import warpindex
+    if not warpindex.native_available():
+        pytest.skip("native extension not built")
+    from benchmarks.runners import run_benchmark as rb
+
+    cfg = {"profile": "t", "limits": {"max_host_memory_gb": 4, "max_experiments": 4, "recall_queries": 16},
+           "defaults": {"num_queries": 32, "warmup_iterations": 1, "repetitions": 1,
+                        "base_distribution": "clustered"},
+           "backends": {"numpy-flat": "cpu",
+                        "warpindex-ivf-flat-cpu": {"device": "cpu", "params": {"nlist": 16, "kmeans_iters": 3},
+                                                   "search": {"nprobe": [1, 16]}}},
+           "sweeps": [{"name": "s", "dataset_sizes": [2000], "dimensions": [16], "metrics": ["l2"],
+                       "batch_sizes": [16], "top_k": [5]}]}
+
+    class A:
+        backends = None
+        run_id = "t"
+        allow_large = False
+        verbose = False
+
+    doc = rb.run(cfg, A())
+    recs = doc["records"]
+    assert [r["status"] for r in recs] == ["ok"] * 3, [r["status_reason"] for r in recs]
+    ivf = [r for r in recs if r["backend"] == "warpindex-ivf-flat-cpu"]
+    assert [r["index"]["nprobe"] for r in ivf] == [1, 16]
+    assert ivf[1]["recall_at_k"] == 1.0
+    assert ivf[0]["backend_kind"] == "approximate"

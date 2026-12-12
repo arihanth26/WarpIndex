@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-12 (Phase 0 GPU-validated; Phase 1 steps 1–2 validated)._
+_Last updated: 2026-12-12 (Phase 0 GPU-validated; Phase 1 steps 1–2 validated; Phase 1 step 3, Phase 2 IVF-Flat and Phase 7 sharding written, awaiting the GPU campaign)._
 
 Labels: **validated** = built and tested here · **unvalidated** = written but not
 compiled and/or not executed · **planned** = not written.
@@ -37,6 +37,16 @@ time. See docs/experiments/PHASE1_STEP1_PROFILE_H100.md.
 batch 15.29 ms (step 1) → 2.92 ms, ≈10.4× vs Phase 0 (30.37 ms). See
 docs/experiments/PHASE1_STEP2_PROFILE_H100.md.
 
+**Written, awaiting GPU validation** (submitted together by `scripts/pace/submit_campaign.sh`):
+
+| Work | Local evidence | GPU job that validates it |
+|---|---|---|
+| Phase 1 step 3: fused scoring + Top-K (`topk=fused`, default for k ≤ 64) | Compiles (clang CUDA syntax check, CI nvcc); tests compare it with sort and bitonic | `corr-*` (all GPU types), `profile` |
+| Phase 2: IVF-Flat, CPU reference | **validated**: `test_ivf` (6 cases) incl. exact equality at nprobe = nlist and recall ≥ 0.9 on clustered data | — |
+| Phase 2: IVF-Flat, GPU (`GpuIvfFlatIndex`) | Compiles; `test_cuda_ivf` (3 cases) and `tests/python/test_ivf.py` | `corr-*`, `bench-ivf` |
+| Phase 7: sharded exact index (`device="cuda:0,cuda:1"`) | **validated on CPU**: `test_sharded` (5 cases) | `corr-*` (`test_cuda_sharded`), `multi2`, `multi4` |
+| Benchmarks: parameter sweeps, IVF profile, Pareto report, FAISS IVF adapters | `test_benchmarks.py` (incl. sweep, Pareto and end-to-end IVF runner tests) | `bench-std`, `bench-ivf` |
+
 The smoke run checks the pipeline only; its timings are not reported as results.
 **No performance results have been published yet** (the standard-profile baseline is pending).
 
@@ -58,7 +68,8 @@ The smoke run checks the pipeline only; its timings are not reported as results.
 | FAISS adapters | **unvalidated** | FAISS not installed |
 | PACE SLURM templates | validated | `run_correctness.slurm`, `run_single_gpu.slurm` and `run_profiling.slurm` (after two wrapper fixes) ran successfully on ICE |
 | CI workflow | validated | Runs 47429819643 and 47430264598: cpu (gcc), cpu (clang), sanitizers, python-extension, format, cuda-compile all pass |
-| Phases 1–10 | planned | — |
+| Phase 1 step 3, Phase 2 (IVF-Flat), Phase 7 (sharding) | written; see table above | campaign |
+| Phases 3–6, 8–10 | planned | — |
 
 ## Exact commands run and results
 

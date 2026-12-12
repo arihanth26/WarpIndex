@@ -18,7 +18,7 @@ command -v nsys >/dev/null 2>&1 || { echo "ERROR: nsys not found (load the CUDA 
 
 OUT="${WARPINDEX_PROFILE_OUT:-results/profiles}"
 mkdir -p "${OUT}"
-TAG="nsys-$(date -u +%Y%m%dT%H%M%SZ)"
+TAG="nsys-${WARPINDEX_PROFILE_TAG:+${WARPINDEX_PROFILE_TAG}-}$(date -u +%Y%m%dT%H%M%SZ)"
 
 nsys profile \
   --trace=cuda,nvtx,osrt \

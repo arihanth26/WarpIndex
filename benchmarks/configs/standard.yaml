@@ -22,7 +22,10 @@ defaults:
   similarity: 0.8
 backends:
   numpy-flat: cpu
-  warpindex-flat-cuda: "cuda:0"
+  warpindex-flat-cuda: "cuda:0"            # tiled + auto Top-K (fused for k <= 64)
+  warpindex-flat-cuda-bitonic: "cuda:0"    # Phase 1 step 2
+  warpindex-flat-cuda-sort: "cuda:0"       # Phase 1 step 1
+  warpindex-flat-cuda-naive-sort: "cuda:0" # Phase 0
   faiss-flat-gpu: "cuda:0"
   faiss-flat-cpu: cpu
 sweeps:

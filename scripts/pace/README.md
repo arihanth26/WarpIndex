@@ -93,3 +93,19 @@ sbatch ... --export=ALL,WARPINDEX_CUDA_MODULE=<cuda-module>,WARPINDEX_PROFILE=sm
 
 The `cpus-per-task=8` and `00:30:00` above are starting points for a small
 correctness job, not measured requirements. Adjust them to what PACE allows.
+
+## One-shot campaign (Phase 1 step 3, Phase 2, Phase 7)
+
+From the PACE login node, after `git pull` in `~/scratch/WarpIndex`:
+
+```bash
+bash scripts/pace/submit_campaign.sh --dry-run   # optional: print the sbatch commands
+bash scripts/pace/submit_campaign.sh             # installs FAISS if possible, then submits 9 jobs
+# ... when squeue is empty:
+bash scripts/pace/campaign_summary.sh            # compact summary of every job's results
+```
+
+Jobs: correctness on H100, V100, A100 and L40S (each with its own build directory
+`build/camp-sm<arch>`, rebuilt from the current commit), then, only if H100 correctness
+passes: profiling of four Top-K variants, the standard benchmark, the IVF benchmark,
+and 2- and 4-GPU sharding jobs (checks plus a G = 1, 2, 4 scaling sweep).

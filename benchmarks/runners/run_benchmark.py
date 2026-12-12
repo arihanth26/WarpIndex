@@ -189,6 +189,37 @@ def phase_timings(backend, queries: np.ndarray, k: int, batch: int) -> Dict[str,
     return {key: float(np.mean(v)) for key, v in acc.items()}
 
 
+# --------------------------------------------------------------------------- backends
+def backend_specs(cfg: Dict[str, Any], override: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """Normalise the profile's ``backends`` mapping.
+
+    A value is either a device string (``numpy-flat: cpu``) or a dict::
+
+        ivf-gpu:                       # label used in records
+          backend: warpindex-ivf-flat-cuda   # registry name (default: the label)
+          device: "cuda:0"
+          params: {nlist: 1024}        # build-time parameters
+          search: {nprobe: [1, 4, 16]} # search-time sweep (one record per value)
+    """
+    raw: Dict[str, Any] = dict(cfg["backends"])
+    if override:
+        raw = {b: raw.get(b, "cuda:0" if "cuda" in b or "gpu" in b else "cpu") for b in override}
+    specs = []
+    for label, v in raw.items():
+        if isinstance(v, str):
+            v = {"device": v}
+        search = v.get("search") or {}
+        keys = sorted(search)
+        points = [dict(zip(keys, combo)) for combo in itertools.product(*(search[k] for k in keys))] or [{}]
+        specs.append(dict(label=label, backend=v.get("backend", label), device=v.get("device", "cpu"),
+                          params=dict(v.get("params") or {}), search_points=points))
+    return specs
+
+
+def _suffix(point: Dict[str, Any]) -> str:
+    return "".join(f"/{k}={v}" for k, v in sorted(point.items()))
+
+
 # --------------------------------------------------------------------------- runner
 def base_record(ctx: Dict[str, Any], exp: Dict[str, Any], backend_name: str, device: str,
                 dataset: Dict[str, Any]) -> Dict[str, Any]:
@@ -234,9 +265,7 @@ def plan(cfg: Dict[str, Any], args) -> List[Dict[str, Any]]:
 def run(cfg: Dict[str, Any], args) -> Dict[str, Any]:
     defaults = cfg.get("defaults", {})
     limits = cfg.get("limits", {})
-    backends: Dict[str, str] = dict(cfg["backends"])
-    if args.backends:
-        backends = {b: backends.get(b, "cuda:0" if "cuda" in b or "gpu" in b else "cpu") for b in args.backends}
+    specs = backend_specs(cfg, args.backends)
     commit, dirty = sysinfo.git_state(REPO_ROOT)
     ctx = dict(
         run_id=args.run_id or _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6],
@@ -269,42 +298,57 @@ def run(cfg: Dict[str, Any], args) -> Dict[str, Any]:
         truth_cache: Dict[Tuple[str, int], np.ndarray] = {}
         for metric in sorted({e["metric"] for e in group}):
             m_exps = [e for e in group if e["metric"] == metric]
-            for bname, device in backends.items():
+            for spec in specs:
+                bname, device = spec["label"], spec["device"]
                 backend, build_s, unavailable = None, None, None
                 if any(not e["skip_reason"] for e in m_exps):
                     try:
-                        backend = create(bname, metric, device)
+                        backend = create(spec["backend"], metric, device, **spec["params"])
                         t0 = time.perf_counter()
                         backend.build(wl.base)
                         build_s = time.perf_counter() - t0
                     except BaselineUnavailable as exc:
                         unavailable = str(exc)
+                    except Exception as exc:  # a build failure is recorded for every experiment
+                        unavailable = None
+                        backend = exc
                 for e in m_exps:
-                    rec = base_record(ctx, e, bname, device, dataset)
-                    rec["index_build_s"] = build_s
-                    if e["skip_reason"]:
-                        rec.update(status="skipped", status_reason=e["skip_reason"])
-                    elif unavailable:
-                        rec.update(status="unavailable", status_reason=unavailable)
-                    else:
-                        try:
-                            rec.update(measure(backend, wl.queries, e["k"], e["batch_size"], warmup, reps))
-                            rec.update(phase_timings(backend, wl.queries, e["k"], e["batch_size"]))
-                            key = (metric, e["k"])
-                            if key not in truth_cache:
-                                truth_cache[key] = ground_truth(wl.base, wl.queries[:recall_q], e["k"], metric)[1]
-                            _, found = backend.search(wl.queries[:recall_q], e["k"])
-                            rec["recall_at_k"] = recall_at_k(found, truth_cache[key])
-                            mem = backend.memory_bytes()
-                            rec["cpu_memory_bytes"] = int(mem["host"])
-                            rec["gpu_memory_bytes"] = int(mem["device"])
-                            rec.update(status="ok", status_reason="")
-                        except Exception as exc:  # recorded, never hidden
-                            rec.update(status="failed", status_reason=f"{type(exc).__name__}: {exc}")
-                    rec["peak_rss_bytes"] = sysinfo.peak_rss_bytes()
-                    records.append(rec)
-                    if args.verbose:
-                        print(f"[{rec['status']:>11}] {rec['experiment_id']} {rec['status_reason']}")
+                    for point in spec["search_points"]:
+                        rec = base_record(ctx, e, bname, device, dataset)
+                        rec["experiment_id"] += _suffix(point)
+                        rec["index_build_s"] = build_s
+                        rec["index"] = dict(rec["index"], **spec["params"], **point)
+                        if e["skip_reason"]:
+                            rec.update(status="skipped", status_reason=e["skip_reason"])
+                        elif unavailable:
+                            rec.update(status="unavailable", status_reason=unavailable)
+                        elif isinstance(backend, Exception):
+                            rec.update(status="failed",
+                                       status_reason=f"build: {type(backend).__name__}: {backend}")
+                        else:
+                            try:
+                                rec["backend_kind"] = backend.kind
+                                backend.set_search_params(**point)
+                                rec["index"] = dict(rec["index"], type="ivf_flat" if "ivf" in spec["backend"]
+                                                    else "flat", **backend.index_params())
+                                rec.update(measure(backend, wl.queries, e["k"], e["batch_size"], warmup, reps))
+                                rec.update(phase_timings(backend, wl.queries, e["k"], e["batch_size"]))
+                                key = (metric, e["k"])
+                                if key not in truth_cache:
+                                    truth_cache[key] = ground_truth(wl.base, wl.queries[:recall_q], e["k"],
+                                                                    metric)[1]
+                                _, found = backend.search(wl.queries[:recall_q], e["k"])
+                                rec["recall_at_k"] = recall_at_k(found, truth_cache[key])
+                                mem = backend.memory_bytes()
+                                rec["cpu_memory_bytes"] = int(mem["host"])
+                                rec["gpu_memory_bytes"] = int(mem["device"])
+                                rec.update(status="ok", status_reason="")
+                            except Exception as exc:  # recorded, never hidden
+                                rec.update(status="failed", status_reason=f"{type(exc).__name__}: {exc}")
+                        rec["peak_rss_bytes"] = sysinfo.peak_rss_bytes()
+                        records.append(rec)
+                        if args.verbose:
+                            print(f"[{rec['status']:>11}] {rec['experiment_id']} {rec['status_reason']}", flush=True)
                 del backend
     return {"schema_version": schema.SCHEMA_VERSION, "run_id": ctx["run_id"], "profile": cfg["profile"],
             "description": cfg.get("description", ""), "records": records}
@@ -338,7 +382,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     cfg = load_profile(args.profile)
     if args.dry_run:
         exps = plan(cfg, args)
-        print(f"profile={cfg['profile']} experiments={len(exps)} backends={list(cfg['backends'])}")
+        specs = backend_specs(cfg, args.backends)
+        print(f"profile={cfg['profile']} experiments={len(exps)} backends="
+              f"{[(sp['label'], sp['device'], len(sp['search_points'])) for sp in specs]}")
         for e in exps:
             status = f"SKIP ({e['skip_reason']})" if e["skip_reason"] else "run"
             print(f"  {e['sweep']:<14} n={e['n']:<9} d={e['d']:<5} {e['metric']:<14} "

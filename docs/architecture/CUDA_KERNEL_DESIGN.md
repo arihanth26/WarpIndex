@@ -104,6 +104,40 @@ now fits in one tile, so scoring takes 0.60 ms for 32 queries instead of 2 × 0.
 pass (≈2.25 ms) dominates, and Top-K is still ≈79% of GPU time. Step 3 (fusing scoring with
 per-block candidate selection) removes the score row and the full first-pass sort.
 
+## Phase 1 step 3: fused scoring + per-block Top-K (`fused_scores_topk_kernel`)
+
+**Status: written, compiles in CI; GPU correctness and profile pending** (campaign jobs).
+
+| Aspect | Design |
+|---|---|
+| Grid | x = ⌈n / 2048⌉ database chunks, y = ⌈nq / 32⌉ query groups; block (32, 8) = 256 threads |
+| Scoring | Same tiled code as step 1 (32 queries × 64 vectors × 32 dims in shared memory, 4 × 2 register tile), so scores are bit-identical |
+| Selection | Each query row keeps a 128-slot candidate list in shared memory: the best `kp` (k rounded up to a power of two, k ≤ 64) plus 64 staging slots. After each 64-vector tile, a score better than the current `kp`-th best is staged; if any row staged something (block-wide `any_new` flag), the 128-slot rows are bitonic-sorted |
+| Output | The best `kp` (score, rank) pairs per block and query; `bitonic_reduce_and_gather` merges the ⌈n / 2048⌉ lists per query |
+| Workspace | No score row: 8 × ⌈n / 2048⌉ × kp bytes per query (about 40 KB at n = 10⁶, k = 10, versus 4 MB for step 2) |
+| Ties | Ranks follow ascending ID, and every comparison is (score, rank), so results equal the sort path exactly |
+| Selection rule | `topk = auto` uses fused for k ≤ 64 with the tiled kernel, bitonic for k ≤ 512, otherwise CUB sort |
+
+## Phase 2: IVF-Flat (`ivf_scan_kernel`, `src/cuda/gpu_ivf_flat_index.cu`)
+
+**Status: written, compiles in CI; GPU correctness pending.** The CPU reference
+(`src/cpu/ivf_flat_index.cpp`) is validated by `test_ivf` (6 cases).
+
+| Step | Design |
+|---|---|
+| Training | Deterministic Lloyd k-means (`src/index/kmeans.cpp`): seeded sample of ≤ `max_train_points`, first `nlist` sampled points as initial centroids, assignment on the GPU (a `GpuFlatIndex` over the centroids, k = 1), mean update on the host in double; an empty cluster keeps its centroid; cosine re-normalises |
+| Storage | Vectors grouped by list (counting sort), list offsets, each vector's global rank (ascending-ID order), IDs by rank. A host copy is kept and the device layout is rebuilt after each add (simple; incremental adds are later work) |
+| Coarse search | `GpuFlatIndex` over the centroids with k = nprobe (ties by smaller list index); probe lists copied to the host |
+| Scan | Grid (nprobe, queries), 256 threads = 8 warps. Each warp scores one list vector at a time: lanes read consecutive dimensions (coalesced), FMA, then a `__shfl_xor_sync` reduction. Output: (score, rank) into a padded row of nprobe × max_list slots per query |
+| Select | `bitonic_reduce_and_gather` (k ≤ 512), same order as every exact path, so nprobe = nlist equals exact search |
+| Known costs | The row is padded to the longest list (skewed lists waste work); one block per (query, list) is small for short lists. Batching queries per list (reusing list vectors from shared memory) is the next optimisation |
+
+## Phase 7 (first part): sharded exact search (`src/distributed/sharded_flat_index.cpp`)
+
+**Status: CPU tests validated (`test_sharded`); GPU test and scaling pending.** One flat index per
+device (devices may repeat), contiguous balanced split, one host thread per shard, exact host
+k-way merge on (score, ID) with padding last. The result equals a single index exactly.
+
 ## Replacement roadmap (Phase 1)
 
 Each step is measured against the Phase 0 baseline and the CPU oracle, one change at a time.
@@ -115,7 +149,7 @@ Each step is measured against the Phase 0 baseline and the CPU oracle, one chang
 | 3 | **Warp-level reductions** (`__shfl_down_sync`) for large `d` with one warp per pair | Parallelism when `n` is small and `d` is large | Kernel time vs `d` |
 | 4 ✅ | **Warp-level Top-K** (done as the bitonic chunk select: Top-K ≈6× faster): each warp keeps a sorted register queue of size `k ≤ 32·m` and merges candidates with shuffles (bitonic merge) | Removes the full sort; O(n) selection with a small constant | Top-K time vs `k`, `n` |
 | 5 | **Block-level merge:** per-warp lists merged in shared memory; bank-conflict-free layout (padding / swizzle) | Supports larger `k`; fewer global writes | Bank-conflict metrics |
-| 6 | **Fused distance + Top-K:** scores never leave registers or shared memory; one pass produces per-block candidates, then a small merge | Workspace O(nq·k·blocks) instead of O(nq·n); large `n` becomes feasible | Workspace bytes, end-to-end QPS at n = 10⁷ |
+| 6 🧪 | **Fused distance + Top-K** (written as step 3, awaiting GPU validation): scores never leave registers or shared memory; one pass produces per-block candidates, then a small merge | Workspace O(nq·k·blocks) instead of O(nq·n); large `n` becomes feasible | Workspace bytes, end-to-end QPS at n = 10⁷ |
 | 7 | **Mixed precision** (FP16/BF16 storage with FP32 accumulation; optional tensor-core GEMM for scoring) | Bandwidth and capacity gains | Recall@k vs FP32 oracle, error bounds |
 | 8 | **Launch and synchronisation hygiene:** pinned staging, CUDA Graphs for small batches | Lower small-batch latency | Nsight Systems API overhead |
 

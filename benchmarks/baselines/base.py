@@ -40,6 +40,17 @@ class SearchBackend(ABC):
     def search(self, queries: np.ndarray, k: int) -> Tuple[np.ndarray, np.ndarray]:
         """Return (scores, ids) of shape (nq, k)."""
 
+    def set_search_params(self, **params) -> None:
+        """Apply search-time parameters (e.g. ``nprobe``) before a measurement.
+
+        Exact backends accept none; approximate backends override this."""
+        if params:
+            raise ValueError(f"{self.name} has no search parameters (got {sorted(params)})")
+
+    def index_params(self) -> Dict[str, object]:
+        """Build-time parameters recorded in each result's ``index`` field."""
+        return {}
+
     def kernel_timings(self) -> Optional[Dict[str, float]]:
         """CUDA-event phase timings of the last search, if the backend has them."""
         return None

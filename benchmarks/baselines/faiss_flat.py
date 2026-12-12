@@ -76,3 +76,68 @@ class FaissFlat(SearchBackend):
             s = s.copy()
             s[pad] = np.inf if self.metric == "l2" else -np.inf
         return s.astype(np.float32, copy=False), i.astype(np.int64, copy=False)
+
+
+class FaissIVFFlat(SearchBackend):
+    """FAISS IndexIVFFlat (CPU) / GpuIndexIVFFlat, same metric mapping as FaissFlat.
+
+    Training uses at most ``max_train_points`` base rows (FAISS samples them);
+    ``nprobe`` is a search-time parameter. STATUS: written, not executed here.
+    """
+
+    kind = "approximate"
+
+    def __init__(self, metric: str, device: str = "cpu", nlist: int = 1024, nprobe: int = 16,
+                 kmeans_iters: int = 20, max_train_points: int = 256 * 1024) -> None:
+        super().__init__(metric, device)
+        self.faiss = _import_faiss()
+        self.name = "faiss-ivf-flat-" + ("gpu" if device.startswith("cuda") else "cpu")
+        if device.startswith("cuda") and not hasattr(self.faiss, "StandardGpuResources"):
+            raise BaselineUnavailable("installed faiss has no GPU support (faiss-gpu required)")
+        self.params = dict(nlist=int(nlist), kmeans_iters=int(kmeans_iters), max_train_points=int(max_train_points))
+        self.nprobe = int(nprobe)
+        self.index = None
+
+    def build(self, base: np.ndarray) -> None:
+        f = self.faiss
+        d = base.shape[1]
+        nlist = self.params["nlist"]
+        mt = f.METRIC_L2 if self.metric == "l2" else f.METRIC_INNER_PRODUCT
+        quant = f.IndexFlatL2(d) if self.metric == "l2" else f.IndexFlatIP(d)
+        cpu_index = f.IndexIVFFlat(quant, d, nlist, mt)
+        cpu_index.cp.niter = self.params["kmeans_iters"]
+        cpu_index.cp.max_points_per_centroid = max(1, self.params["max_train_points"] // nlist)
+        x = _normalize(base) if self.metric == "cosine" else np.ascontiguousarray(base, np.float32)
+        if self.device.startswith("cuda"):
+            ordinal = int(self.device.split(":")[1]) if ":" in self.device else 0
+            self._res = f.StandardGpuResources()
+            self.index = f.index_cpu_to_gpu(self._res, ordinal, cpu_index)
+        else:
+            self.index = cpu_index
+        self.index.train(x)
+        self.index.add(x)
+        self._n, self._d = base.shape
+
+    def set_search_params(self, **params) -> None:
+        unknown = set(params) - {"nprobe"}
+        if unknown:
+            raise ValueError(f"unknown IVF search parameters {sorted(unknown)}")
+        if "nprobe" in params:
+            self.nprobe = int(params["nprobe"])
+
+    def index_params(self):
+        return dict(self.params, nprobe=self.nprobe)
+
+    def memory_bytes(self):
+        b = 4 * self._n * self._d + 8 * self._n + 4 * self.params["nlist"] * self._d
+        return {"host": 0, "device": b} if self.device.startswith("cuda") else {"host": b, "device": 0}
+
+    def search(self, queries: np.ndarray, k: int) -> Tuple[np.ndarray, np.ndarray]:
+        self.index.nprobe = self.nprobe
+        q = _normalize(queries) if self.metric == "cosine" else np.ascontiguousarray(queries, np.float32)
+        s, i = self.index.search(q, k)
+        pad = i < 0
+        if pad.any():
+            s = s.copy()
+            s[pad] = np.inf if self.metric == "l2" else -np.inf
+        return s.astype(np.float32, copy=False), i.astype(np.int64, copy=False)

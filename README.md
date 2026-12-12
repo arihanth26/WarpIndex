@@ -53,10 +53,13 @@ Details: [System architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) ·
 | CUDA correctness tests (auto-skip without GPU) | ✅ passing on V100, L40S and H100 |
 | Python bindings (pybind11) and `FlatIndex` wrapper | ✅ tested on CPU (CI) and H100 (PACE) |
 | Benchmark runner, workloads, NumPy baseline, schema, HTML report | ✅ plumbing tested; **no experiments run** |
-| FAISS adapters | ⚠️ written, not run (optional dependency) |
-| cuVS, HNSWlib, FAISS IVF adapters | 📋 planned |
+| Fused scoring + Top-K (Phase 1 step 3) | ⚠️ written, compiles; GPU validation pending |
+| IVF-Flat (Phase 2): k-means, CPU reference, GPU scan, `IVFFlatIndex` | ✅ CPU reference tested; ⚠️ GPU validation pending |
+| Sharded multi-GPU exact search (Phase 7, `device="cuda:0,cuda:1"`) | ✅ tested on CPU shards; ⚠️ GPU validation pending |
+| FAISS Flat and IVF-Flat adapters | ⚠️ written, not run (optional dependency) |
+| cuVS, HNSWlib, IVF-PQ | 📋 planned |
 | PACE ICE job templates, profiling wrappers | ✅ correctness and benchmark jobs run on ICE; profiling in progress |
-| ANN (IVF/PQ), memory hierarchy, caching, adaptive search, filtering, multi-GPU, serving | 📋 planned (Phases 1–8) |
+| PQ, memory hierarchy, caching, adaptive search, filtering, serving | 📋 planned (Phases 3–8) |
 
 ## Quick start (CPU)
 
@@ -135,13 +138,13 @@ Baselines will not be weakened to meet these targets, and missed targets will be
 | Phase | Focus |
 |---|---|
 | 0 | Foundation: build, interfaces, CPU reference, initial CUDA, tests, benchmark infrastructure ✅ |
-| **1** | ***(current; steps 1–2 done: ≈10× GPU time vs Phase 0 on H100)*** CUDA kernel optimisation: coalescing, tiling, warp reductions, vectorised loads, custom and fused Top-K, mixed precision, profiling |
-| 2 | Approximate search: GPU k-means, IVF-Flat, PQ, IVF-PQ, pruning, exact reranking |
+| **1** | ***(steps 1–2 done: ≈10× GPU time vs Phase 0 on H100; step 3 fused Top-K written)*** CUDA kernel optimisation: coalescing, tiling, warp reductions, vectorised loads, custom and fused Top-K, mixed precision, profiling |
+| **2** | ***(IVF-Flat written; CPU reference tested)*** Approximate search: GPU k-means, IVF-Flat, PQ, IVF-PQ, pruning, exact reranking |
 | 3 | Hierarchical memory: pools, pinned memory, async transfers, GPU/CPU/NVMe placement, out-of-core |
 | 4 | Adaptive caching: static/LRU/LFU baselines, cost-aware caching, prefetching, distribution shift |
 | 5 | Query-adaptive search: difficulty estimation, adaptive probing, budgets and precision |
 | 6 | Filtered and dynamic search: GPU metadata filters, fused filtering, concurrent updates |
-| 7 | Multi-GPU: sharding, replication, distributed Top-K, P2P, topology-aware execution |
+| **7** | ***(exact sharding written; CPU-tested)*** Multi-GPU: sharding, replication, distributed Top-K, P2P, topology-aware execution |
 | 8 | Production: Python SDK, REST API, concurrency, persistence, monitoring, RAG demo |
 | 9 | Comprehensive evaluation: baselines, real workloads, profiling, ablations, reports |
 | 10 | Research publication: literature review, novelty assessment, manuscript, artifact |
