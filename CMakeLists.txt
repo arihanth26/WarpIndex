@@ -88,13 +88,15 @@ set(WARPINDEX_CORE_SOURCES
   src/index/factory.cpp
   src/cpu/distances.cpp
   src/cpu/cpu_flat_index.cpp
-  src/runtime/runtime.cpp)
+  src/runtime/runtime.cpp
+  src/distributed/sharded_flat_index.cpp)
 
 if(WARPINDEX_ENABLE_CUDA)
   list(APPEND WARPINDEX_CORE_SOURCES
     src/cuda/cuda_runtime_info.cpp
     src/cuda/distance_kernels.cu
     src/cuda/topk.cu
+    src/cuda/fused_topk.cu
     src/cuda/gpu_flat_index.cu)
 endif()
 
@@ -105,7 +107,8 @@ target_include_directories(warpindex_core
   PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_features(warpindex_core PUBLIC cxx_std_17)
 target_compile_definitions(warpindex_core PRIVATE WARPINDEX_VERSION="${PROJECT_VERSION}")
-target_link_libraries(warpindex_core PRIVATE warpindex_warnings)
+find_package(Threads REQUIRED)
+target_link_libraries(warpindex_core PRIVATE warpindex_warnings PUBLIC Threads::Threads)
 set_target_properties(warpindex_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 if(WARPINDEX_ENABLE_CUDA)

@@ -52,19 +52,22 @@ DistanceKernel parse_distance_kernel(std::string_view name);
 
 /// CUDA Top-K selection algorithm (CUDA backend only).
 ///
-/// | Value | Algorithm                                                          |
-/// |-------|--------------------------------------------------------------------|
-/// | kAuto | k <= 512: multi-pass bitonic chunk select in shared memory (Phase 1 |
-/// |       | step 2); larger k: kSort                                           |
-/// | kSort | full CUB segmented radix sort of every score row (Phase 0)         |
+/// | Value    | Algorithm                                                       |
+/// |----------|-----------------------------------------------------------------|
+/// | kSort    | full CUB segmented radix sort of every score row (Phase 0)      |
+/// | kBitonic | score row + multi-pass bitonic chunk select, k <= 512 (step 2)  |
+/// | kFused   | tiled scoring fused with per-block selection, k <= 64 and the   |
+/// |          | tiled kernel; no score row is written (Phase 1 step 3)          |
+/// | kAuto    | the fastest applicable: kFused, else kBitonic, else kSort       |
 ///
-/// Both order results by (score, then ascending ID), so they return identical
-/// results.
-enum class TopKAlgorithm : std::uint8_t { kAuto = 0, kSort = 1 };
+/// A requested algorithm that does not apply (k too large, naive kernel)
+/// falls back down the list kFused -> kBitonic -> kSort. All order results by
+/// (score, then ascending ID), so every algorithm returns identical results.
+enum class TopKAlgorithm : std::uint8_t { kAuto = 0, kSort = 1, kBitonic = 2, kFused = 3 };
 
-/// "auto" or "sort".
+/// "auto", "sort", "bitonic" or "fused".
 std::string_view topk_algorithm_name(TopKAlgorithm a) noexcept;
-/// Parses "auto" / "sort". Throws InvalidArgument.
+/// Parses "auto" / "sort" / "bitonic" / "fused". Throws InvalidArgument.
 TopKAlgorithm parse_topk_algorithm(std::string_view name);
 
 /// Construction-time configuration for a flat (exact) index.

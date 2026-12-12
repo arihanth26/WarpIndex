@@ -55,12 +55,12 @@ std::unique_ptr<Index> make_index(std::size_t dimension, const std::string& metr
   IndexConfig c;
   c.dimension = dimension;
   c.metric = parse_metric(metric);
-  c.device = Device::parse(device);
+  c.device = parse_device_list(device).front();
   c.max_workspace_bytes = max_workspace_bytes;
   c.cuda_block_size = cuda_block_size;
   c.distance_kernel = parse_distance_kernel(distance_kernel);
   c.topk_algorithm = parse_topk_algorithm(topk);
-  return make_flat_index(c);
+  return make_flat_index_for_devices(c, device);  // "cuda:0,cuda:1" -> sharded
 }
 
 }  // namespace

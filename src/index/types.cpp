@@ -63,6 +63,10 @@ std::string_view topk_algorithm_name(TopKAlgorithm a) noexcept {
       return "auto";
     case TopKAlgorithm::kSort:
       return "sort";
+    case TopKAlgorithm::kBitonic:
+      return "bitonic";
+    case TopKAlgorithm::kFused:
+      return "fused";
   }
   return "unknown";
 }
@@ -71,7 +75,10 @@ TopKAlgorithm parse_topk_algorithm(std::string_view name) {
   const std::string n = to_lower(name);
   if (n == "auto") return TopKAlgorithm::kAuto;
   if (n == "sort") return TopKAlgorithm::kSort;
-  throw InvalidArgument("unknown top-k algorithm '" + std::string(name) + "' (expected 'auto' or 'sort')");
+  if (n == "bitonic") return TopKAlgorithm::kBitonic;
+  if (n == "fused") return TopKAlgorithm::kFused;
+  throw InvalidArgument("unknown top-k algorithm '" + std::string(name) +
+                        "' (expected 'auto', 'sort', 'bitonic' or 'fused')");
 }
 
 Device Device::parse(std::string_view text) {
@@ -104,7 +111,8 @@ void IndexConfig::validate() const {
     if (distance_kernel != DistanceKernel::kNaive && distance_kernel != DistanceKernel::kTiled) {
       throw InvalidArgument("invalid distance_kernel");
     }
-    if (topk_algorithm != TopKAlgorithm::kAuto && topk_algorithm != TopKAlgorithm::kSort) {
+    if (topk_algorithm != TopKAlgorithm::kAuto && topk_algorithm != TopKAlgorithm::kSort &&
+        topk_algorithm != TopKAlgorithm::kBitonic && topk_algorithm != TopKAlgorithm::kFused) {
       throw InvalidArgument("invalid topk_algorithm");
     }
   }

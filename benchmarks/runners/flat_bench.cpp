@@ -102,7 +102,8 @@ int main(int argc, char** argv) {
     std::fprintf(
         stderr,
         "usage: %s [--n N] [--d D] [--nq NQ] [--batch B] [--k K] [--metric l2|inner_product|cosine]\n"
-        "          [--device cpu|cuda:N] [--warmup W] [--reps R] [--seed S] [--workspace-mb MB]\n"
+        "          [--device cpu|cuda:N|cuda:0,cuda:1,...] [--warmup W] [--reps R] [--seed S] "
+        "[--workspace-mb MB]\n"
         "          [--kernel tiled|naive] [--topk auto|sort]\n",
         argv[0]);
     return 2;
@@ -112,11 +113,11 @@ int main(int argc, char** argv) {
     warpindex::IndexConfig cfg;
     cfg.dimension = a.d;
     cfg.metric = warpindex::parse_metric(a.metric);
-    cfg.device = warpindex::Device::parse(a.device);
+    cfg.device = warpindex::parse_device_list(a.device).front();
     cfg.max_workspace_bytes = a.workspace_mb << 20;
     cfg.distance_kernel = warpindex::parse_distance_kernel(a.kernel);
     cfg.topk_algorithm = warpindex::parse_topk_algorithm(a.topk);
-    auto index = warpindex::make_flat_index(cfg);
+    auto index = warpindex::make_flat_index_for_devices(cfg, a.device);  // "cuda:0,cuda:1" shards
 
     const auto base = uniform(a.n * a.d, a.seed);
     const auto queries = uniform(a.nq * a.d, a.seed + 7919);
@@ -173,10 +174,9 @@ int main(int argc, char** argv) {
         "\n",
         cfg.device.type == warpindex::DeviceType::kCuda ? "cuda" : "cpu",
         std::string(warpindex::distance_kernel_name(cfg.distance_kernel)).c_str(),
-        std::string(warpindex::topk_algorithm_name(cfg.topk_algorithm)).c_str(),
-        cfg.device.to_string().c_str(), std::string(warpindex::metric_name(cfg.metric)).c_str(), a.n, a.d,
-        static_cast<long long>(a.k), a.batch, total, a.warmup, a.reps,
-        static_cast<unsigned long long>(a.seed), num(total / wall).c_str(),
+        std::string(warpindex::topk_algorithm_name(cfg.topk_algorithm)).c_str(), a.device.c_str(),
+        std::string(warpindex::metric_name(cfg.metric)).c_str(), a.n, a.d, static_cast<long long>(a.k),
+        a.batch, total, a.warmup, a.reps, static_cast<unsigned long long>(a.seed), num(total / wall).c_str(),
         num(percentile(lat_ms, 50)).c_str(), num(percentile(lat_ms, 90)).c_str(),
         num(percentile(lat_ms, 95)).c_str(), num(percentile(lat_ms, 99)).c_str(), num(kern).c_str(),
         num(resident).c_str(), num(h2d).c_str(), num(d2h).c_str(), num(build_s).c_str(), st.device_bytes,

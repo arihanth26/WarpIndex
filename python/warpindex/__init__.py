@@ -12,8 +12,17 @@ Public API
 
 from __future__ import annotations
 
-from . import _native, reference
-from ._flat import FlatIndex
+import os as _os
+
+# In-tree builds place the compiled module in <build>/python_ext (one per GPU
+# build). WARPINDEX_EXT_DIR puts that directory first on this package's search
+# path so `warpindex._warpindex` resolves to the matching build.
+_ext_dir = _os.environ.get("WARPINDEX_EXT_DIR")
+if _ext_dir and _os.path.isdir(_ext_dir):
+    __path__.insert(0, _ext_dir)  # type: ignore[name-defined]
+
+from . import _native, reference  # noqa: E402
+from ._flat import FlatIndex  # noqa: E402
 
 __version__ = "0.1.0"
 

@@ -56,6 +56,12 @@ WI_TEST(distance_kernel_parsing) {
   WI_CHECK(c.distance_kernel == DistanceKernel::kTiled);  // default
   WI_CHECK(parse_topk_algorithm("Sort") == TopKAlgorithm::kSort);
   WI_CHECK(parse_topk_algorithm("auto") == TopKAlgorithm::kAuto);
+  WI_CHECK(parse_topk_algorithm("bitonic") == TopKAlgorithm::kBitonic);
+  WI_CHECK(parse_topk_algorithm("FUSED") == TopKAlgorithm::kFused);
+  for (TopKAlgorithm a :
+       {TopKAlgorithm::kAuto, TopKAlgorithm::kSort, TopKAlgorithm::kBitonic, TopKAlgorithm::kFused}) {
+    WI_CHECK(parse_topk_algorithm(topk_algorithm_name(a)) == a);
+  }
   WI_CHECK_THROWS_AS(parse_topk_algorithm("radix"), InvalidArgument);
   WI_CHECK(c.topk_algorithm == TopKAlgorithm::kAuto);  // default
 }

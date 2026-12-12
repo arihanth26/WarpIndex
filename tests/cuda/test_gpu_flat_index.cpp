@@ -40,7 +40,7 @@ void require_gpu() {
 
 const Metric kAllMetrics[] = {Metric::kL2, Metric::kInnerProduct, Metric::kCosine};
 const DistanceKernel kAllKernels[] = {DistanceKernel::kNaive, DistanceKernel::kTiled};
-const TopKAlgorithm kAllTopK[] = {TopKAlgorithm::kSort, TopKAlgorithm::kAuto};
+const TopKAlgorithm kAllTopK[] = {TopKAlgorithm::kSort, TopKAlgorithm::kBitonic, TopKAlgorithm::kFused};
 
 IndexConfig gpu_config(std::size_t d, Metric m) {
   IndexConfig c;
@@ -183,19 +183,52 @@ WI_TEST(bitonic_topk_identical_to_sort) {
     const auto base = wi::random_matrix(n, d, 31 + n);
     const auto queries = wi::random_matrix(nq, d, 37 + nq);
     for (Metric m : kAllMetrics) {
-      SearchResult r[2];
-      for (int v = 0; v < 2; ++v) {
+      SearchResult r[3];
+      for (int v = 0; v < 3; ++v) {  // sort, bitonic, fused (fused falls back above k = 64)
         IndexConfig cfg = gpu_config(d, m);
         cfg.topk_algorithm = kAllTopK[v];
         cuda::GpuFlatIndex gpu(cfg);
         gpu.add(wi::view(base, d));
         r[v] = gpu.search(wi::view(queries, d), with_k(static_cast<std::int64_t>(k)));
       }
-      for (std::size_t i = 0; i < r[0].scores.size(); ++i) {
+      for (int v = 1; v < 3; ++v) {
+        for (std::size_t i = 0; i < r[0].scores.size(); ++i) {
+          if (r[0].scores[i] != r[v].scores[i] || r[0].ids[i] != r[v].ids[i]) {
+            WI_FAIL("top-k mismatch vs sort: " << topk_algorithm_name(kAllTopK[v]) << " metric "
+                                               << metric_name(m) << " n=" << n << " k=" << k << " slot " << i
+                                               << ": " << r[0].scores[i] << "/" << r[0].ids[i] << " vs "
+                                               << r[v].scores[i] << "/" << r[v].ids[i]);
+          }
+        }
+      }
+    }
+  }
+}
+
+// Vectors ordered so that every later vector is closer to the query: every
+// 64-vector tile improves every query's best list, so the fused kernel merges
+// on every tile and across block boundaries; nq = 70 spans three query blocks.
+WI_TEST(fused_topk_worst_case_merges) {
+  require_gpu();
+  const std::size_t n = 5000, d = 8, nq = 70;
+  std::vector<float> base(n * d);
+  for (std::size_t i = 0; i < n; ++i) {
+    for (std::size_t j = 0; j < d; ++j) base[i * d + j] = static_cast<float>(n - i) * 1e-3f + 0.01f * j;
+  }
+  const auto queries = wi::random_matrix(nq, d, 5);
+  for (Metric m : kAllMetrics) {
+    for (std::int64_t k : {1, 10, 33, 64}) {
+      SearchResult r[2];
+      for (int v = 0; v < 2; ++v) {
+        IndexConfig cfg = gpu_config(d, m);
+        cfg.topk_algorithm = v == 0 ? TopKAlgorithm::kSort : TopKAlgorithm::kFused;
+        cuda::GpuFlatIndex gpu(cfg);
+        gpu.add(wi::view(base, d));
+        r[v] = gpu.search(wi::view(queries, d), with_k(k));
+      }
+      for (std::size_t i = 0; i < r[0].ids.size(); ++i) {
         if (r[0].scores[i] != r[1].scores[i] || r[0].ids[i] != r[1].ids[i]) {
-          WI_FAIL("sort/bitonic mismatch: metric " << metric_name(m) << " n=" << n << " k=" << k << " slot "
-                                                   << i << ": " << r[0].scores[i] << "/" << r[0].ids[i]
-                                                   << " vs " << r[1].scores[i] << "/" << r[1].ids[i]);
+          WI_FAIL("fused mismatch: metric " << metric_name(m) << " k=" << k << " slot " << i);
         }
       }
     }

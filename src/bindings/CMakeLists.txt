@@ -24,8 +24,10 @@ if(SKBUILD)
   # Installed into the `warpindex` package directory of the wheel.
   install(TARGETS _warpindex LIBRARY DESTINATION warpindex)
 else()
-  # In-tree development: place the module next to the pure-Python sources so
-  # `PYTHONPATH=python python -c "import warpindex"` picks it up.
+  # In-tree development: the module goes to <build>/python_ext so that builds
+  # for different GPUs (sm_70, sm_90, ...) never overwrite each other. Point
+  # the package at it with WARPINDEX_EXT_DIR=<build>/python_ext and
+  # PYTHONPATH=<repo>/python (see python/warpindex/__init__.py).
   set_target_properties(_warpindex PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/python/warpindex")
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/python_ext")
 endif()

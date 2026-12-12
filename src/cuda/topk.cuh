@@ -78,6 +78,17 @@ inline std::int64_t bitonic_candidates(std::int64_t n, std::int64_t k) noexcept 
   return ((n + kBitonicChunk - 1) / kBitonicChunk) * bitonic_kp(k);
 }
 
+/// Reduces per-query candidate rows to the final top-k and writes them as
+/// (score, ID) with padding. Input row q: `seg` (key, rank) pairs starting at
+/// in_keys + q * in_stride; `in_ranks` may be null, meaning rank = position.
+/// Runs bitonic chunk passes (at least one) through the two scratch buffers,
+/// never writing into the buffer it reads. Scratch buffers must hold
+/// nq * bitonic_candidates(seg, k) pairs. Requires 1 <= k <= 512.
+void bitonic_reduce_and_gather(Metric metric, const float* in_keys, const std::int32_t* in_ranks,
+                               std::int64_t in_stride, std::int64_t seg, std::int64_t nq, std::int64_t k,
+                               const idx_t* ids_by_rank, float* keys_a, std::int32_t* ranks_a, float* keys_b,
+                               std::int32_t* ranks_b, float* out_scores, idx_t* out_ids, cudaStream_t stream);
+
 /// Selects the best k of each row of `scores` (nq x n, rank order) into
 /// out_scores / out_ids (nq x k, device). Scratch: two ping-pong candidate
 /// buffers of nq * bitonic_candidates(n, k) keys and ranks each.

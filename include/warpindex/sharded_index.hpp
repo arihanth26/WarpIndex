@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+//
+// Sharded flat index: one flat index per device, searched in parallel, with
+// an exact host-side merge (Phase 7 starting point).
+//
+// Semantics are identical to a single flat index: every vector is scored by
+// exactly one shard with the same kernels, and the merge applies the same
+// (score, then ascending ID) order, so results equal the single-device result
+// bit for bit when all shards use the same backend and kernels.
+//
+// Devices may repeat (e.g. {cuda:0, cuda:0}) and may be CPU devices; that is
+// how the merge is tested on machines with one GPU or none.
+//
+// Thread-safety: as Index. search() runs one std::thread per shard
+// internally; callers must not run concurrent searches on one sharded index.
+#pragma once
+
+#include <memory>
+#include <string_view>
+#include <vector>
+
+#include "warpindex/config.hpp"
+#include "warpindex/index.hpp"
+#include "warpindex/vector_store.hpp"
+
+namespace warpindex {
+
+class ShardedFlatIndex final : public Index {
+ public:
+  /// `config.device` is ignored; one shard is created per entry of `devices`.
+  ShardedFlatIndex(const IndexConfig& config, const std::vector<Device>& devices);
+  ~ShardedFlatIndex() override;
+
+  std::size_t dimension() const noexcept override { return config_.dimension; }
+  Metric metric() const noexcept override { return config_.metric; }
+  Device device() const noexcept override { return devices_.front(); }
+  std::size_t size() const noexcept override { return registry_.size(); }
+
+  void add(MatrixView vectors) override;
+  void add_with_ids(MatrixView vectors, IdView ids) override;
+  SearchResult search(MatrixView queries, const SearchParams& params) const override;
+  void reset() override;
+  IndexStats stats() const override;
+
+  std::size_t num_shards() const noexcept { return shards_.size(); }
+  const std::vector<Device>& devices() const noexcept { return devices_; }
+  /// Vectors stored on each shard.
+  std::vector<std::size_t> shard_sizes() const;
+
+ private:
+  void add_rows(MatrixView vectors, const std::vector<idx_t>& ids);
+
+  IndexConfig config_;
+  std::vector<Device> devices_;
+  std::vector<std::unique_ptr<Index>> shards_;
+  IdRegistry registry_;
+};
+
+/// Parses "cpu", "cuda:0" or a comma-separated list such as
+/// "cuda:0,cuda:1,cuda:2". Throws InvalidArgument.
+std::vector<Device> parse_device_list(std::string_view text);
+
+/// A flat index for one device, or a ShardedFlatIndex for several
+/// ("cuda:0,cuda:1").
+std::unique_ptr<Index> make_flat_index_for_devices(const IndexConfig& config, std::string_view device_list);
+
+}  // namespace warpindex

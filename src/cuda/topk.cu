@@ -214,24 +214,26 @@ __global__ void gather_selected_kernel(const float* __restrict__ keys, const std
 
 }  // namespace
 
-void topk_select_bitonic(Metric metric, const float* scores, std::int64_t nq, std::int64_t n, std::int64_t k,
-                         const idx_t* ids_by_rank, float* keys_a, std::int32_t* ranks_a, float* keys_b,
-                         std::int32_t* ranks_b, float* out_scores, idx_t* out_ids, cudaStream_t stream) {
+void bitonic_reduce_and_gather(Metric metric, const float* in_keys, const std::int32_t* in_ranks,
+                               std::int64_t in_stride, std::int64_t seg, std::int64_t nq, std::int64_t k,
+                               const idx_t* ids_by_rank, float* keys_a, std::int32_t* ranks_a, float* keys_b,
+                               std::int32_t* ranks_b, float* out_scores, idx_t* out_ids,
+                               cudaStream_t stream) {
   if (nq == 0 || k == 0) return;
-  if (!bitonic_topk_supported(k)) throw InvalidArgument("topk_select_bitonic: k must be in [1, 512]");
-  if (nq > 65535) throw InvalidArgument("topk_select_bitonic: nq tile must be <= 65535");
+  if (!bitonic_topk_supported(k)) throw InvalidArgument("bitonic select: k must be in [1, 512]");
+  if (nq > 65535) throw InvalidArgument("bitonic select: nq tile must be <= 65535");
   const std::int64_t kp = bitonic_kp(k);
-  const std::int64_t stride = bitonic_candidates(n, k);  // fixed stride for both scratch buffers
+  const std::int64_t stride = bitonic_candidates(seg, k);  // fixed stride of both scratch buffers
 
-  const float* in_k = scores;
-  const std::int32_t* in_r = nullptr;  // first pass: rank = position
-  std::int64_t in_stride = n, seg = n;
-  float* out_k = keys_a;
-  std::int32_t* out_r = ranks_a;
+  const float* in_k = in_keys;
+  const std::int32_t* in_r = in_ranks;
   for (;;) {
     const std::int64_t chunks = (seg + kBitonicChunk - 1) / kBitonicChunk;
     if (chunks > std::numeric_limits<int>::max())
       throw ResourceLimitExceeded("bitonic select: grid too large");
+    // Never write into the buffer being read.
+    float* out_k = (in_k == keys_a) ? keys_b : keys_a;
+    std::int32_t* out_r = (in_k == keys_a) ? ranks_b : ranks_a;
     const dim3 grid(static_cast<unsigned>(chunks), static_cast<unsigned>(nq), 1);
     if (higher_is_better(metric)) {
       chunk_topk_kernel<true><<<grid, kSelectThreads, 0, stream>>>(
@@ -246,8 +248,6 @@ void topk_select_bitonic(Metric metric, const float* scores, std::int64_t nq, st
     in_stride = stride;
     seg = chunks * kp;
     if (chunks == 1) break;  // one sorted chunk left: its first kp entries are the top kp
-    out_k = (out_k == keys_a) ? keys_b : keys_a;
-    out_r = (out_r == ranks_a) ? ranks_b : ranks_a;
   }
 
   const std::int64_t items = nq * k;
@@ -255,6 +255,13 @@ void topk_select_bitonic(Metric metric, const float* scores, std::int64_t nq, st
   gather_selected_kernel<<<static_cast<unsigned>(blocks), 256, 0, stream>>>(
       in_k, in_r, in_stride, ids_by_rank, nq, k, worst_score(metric), out_scores, out_ids);
   WARPINDEX_CUDA_CHECK_LAUNCH();
+}
+
+void topk_select_bitonic(Metric metric, const float* scores, std::int64_t nq, std::int64_t n, std::int64_t k,
+                         const idx_t* ids_by_rank, float* keys_a, std::int32_t* ranks_a, float* keys_b,
+                         std::int32_t* ranks_b, float* out_scores, idx_t* out_ids, cudaStream_t stream) {
+  bitonic_reduce_and_gather(metric, scores, nullptr, n, n, nq, k, ids_by_rank, keys_a, ranks_a, keys_b,
+                            ranks_b, out_scores, out_ids, stream);
 }
 
 }  // namespace warpindex::cuda

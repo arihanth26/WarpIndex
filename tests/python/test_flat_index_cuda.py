@@ -37,7 +37,7 @@ def _assert_close(base, q, metric, s, i, s_ref, i_ref):
                 assert abs(full[r, i[r, j]] - s_ref[r, j]) <= tol
 
 
-@pytest.mark.parametrize("topk", ["auto", "sort"])
+@pytest.mark.parametrize("topk", ["auto", "sort", "bitonic", "fused"])
 @pytest.mark.parametrize("kernel", ["tiled", "naive"])
 @pytest.mark.parametrize("metric", ref.METRICS)
 @pytest.mark.parametrize("n,d,nq,k", [(10000, 128, 32, 10), (777, 129, 5, 100), (50, 3, 3, 64)])
@@ -85,12 +85,13 @@ def test_bitonic_equals_sort(k):
     q = rng.uniform(-1, 1, (9, 16)).astype(np.float32)
     for metric in ref.METRICS:
         out = []
-        for topk in ("sort", "auto"):
+        for topk in ("sort", "bitonic", "fused", "auto"):
             idx = warpindex.FlatIndex(dimension=16, metric=metric, device="cuda:0", topk=topk)
             idx.add(base)
             out.append(idx.search(q, k=k))
-        np.testing.assert_array_equal(out[0][0], out[1][0])
-        np.testing.assert_array_equal(out[0][1], out[1][1])
+        for other in out[1:]:
+            np.testing.assert_array_equal(out[0][0], other[0])
+            np.testing.assert_array_equal(out[0][1], other[1])
 
 
 def test_gpu_matches_native_cpu():

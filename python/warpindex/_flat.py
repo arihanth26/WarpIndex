@@ -21,7 +21,9 @@ class FlatIndex:
         ``"l2"`` (squared Euclidean, smaller is better), ``"inner_product"`` /
         ``"ip"`` or ``"cosine"`` (larger is better).
     device:
-        ``"cpu"`` or ``"cuda:<N>"``. CUDA requires a CUDA-enabled build.
+        ``"cpu"``, ``"cuda:<N>"``, or a comma-separated list such as
+        ``"cuda:0,cuda:1"`` to shard the vectors across devices (exact: results
+        equal a single-device index). CUDA requires a CUDA-enabled build.
     max_workspace_bytes:
         CUDA only: bound on temporary device memory per search call.
     cuda_block_size:
@@ -30,8 +32,9 @@ class FlatIndex:
         CUDA only: ``"tiled"`` (default, Phase 1 shared-memory kernel) or
         ``"naive"`` (Phase 0 reference kernel). Both give bit-identical scores.
     topk:
-        CUDA only: ``"auto"`` (default; bitonic chunk select for k <= 512,
-        else full sort) or ``"sort"`` (Phase 0 CUB sort). Identical results.
+        CUDA only: ``"auto"`` (default: fused scoring + selection for k <= 64,
+        bitonic chunk select for k <= 512, else full sort), ``"fused"``,
+        ``"bitonic"`` or ``"sort"`` (Phase 0 CUB sort). Identical results.
 
     Examples
     --------

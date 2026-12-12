@@ -15,6 +15,7 @@
 #include "cuda/cuda_check.hpp"
 #include "cuda/device_buffer.hpp"
 #include "cuda/distance_kernels.cuh"
+#include "cuda/fused_topk.cuh"
 #include "cuda/gpu_flat_index.hpp"
 #include "cuda/topk.cuh"
 #include "index/validation.hpp"
@@ -63,9 +64,17 @@ struct GpuFlatIndex::Impl {
 
   void add_rows(MatrixView v, const std::vector<idx_t>& new_ids);
   std::size_t plan_tile(std::size_t nq, std::size_t k) const;
-  bool use_bitonic(std::size_t k) const noexcept {
-    return config.topk_algorithm == TopKAlgorithm::kAuto &&
-           bitonic_topk_supported(static_cast<std::int64_t>(k));
+  enum class Path { kSort, kBitonic, kFused };
+  // Resolves the configured algorithm for this k (see TopKAlgorithm docs).
+  Path path_for(std::size_t k) const noexcept {
+    const TopKAlgorithm alg = config.topk_algorithm;
+    const auto kk = static_cast<std::int64_t>(k);
+    if (alg == TopKAlgorithm::kSort) return Path::kSort;
+    if ((alg == TopKAlgorithm::kAuto || alg == TopKAlgorithm::kFused) &&
+        config.distance_kernel == DistanceKernel::kTiled && fused_topk_supported(kk)) {
+      return Path::kFused;
+    }
+    return bitonic_topk_supported(kk) ? Path::kBitonic : Path::kSort;
   }
 };
 
@@ -136,12 +145,15 @@ std::size_t GpuFlatIndex::Impl::plan_tile(std::size_t nq, std::size_t k) const {
   if (nq == 0) return 0;
   if (nn == 0) return std::min(nq, kMaxQueryTile);
   const std::size_t budget = config.max_workspace_bytes;
-  if (use_bitonic(k)) {
+  const Path path = path_for(k);
+  if (path != Path::kSort) {
     // Bitonic path: scores (4n) + two candidate buffers of (key, rank) pairs
     // (2 * 8 * candidates) + query (4d) + query norm (4) + results (12k).
+    // Fused path: the same without the score row.
     const std::size_t cand = static_cast<std::size_t>(
         bitonic_candidates(static_cast<std::int64_t>(nn), static_cast<std::int64_t>(k)));
-    const std::size_t per_row_b = 4 * nn + 16 * cand + 4 * d() + 4 + 12 * k;
+    const std::size_t score_row = path == Path::kFused ? 0 : 4 * nn;
+    const std::size_t per_row_b = score_row + 16 * cand + 4 * d() + 4 + 12 * k;
     const std::size_t tile_b = std::min({nq, kMaxQueryTile, budget / per_row_b});
     if (tile_b > 0) return tile_b;
     throw ResourceLimitExceeded("GPU flat search: one query needs about " + std::to_string(per_row_b) +
@@ -254,8 +266,10 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
   // Workspace sized for the largest tile; freed when this call returns.
   DeviceBuffer<float> d_queries(tile * d, im.dev);
   DeviceBuffer<float> d_qnorms(im.cosine() ? tile : 0, im.dev);
-  const bool bitonic = im.use_bitonic(k);
-  DeviceBuffer<float> d_scores(tile * n, im.dev);
+  const Impl::Path path = im.path_for(k);
+  const bool bitonic = path != Impl::Path::kSort;  // bitonic or fused
+  const bool fused = path == Impl::Path::kFused;
+  DeviceBuffer<float> d_scores(fused ? 0 : tile * n, im.dev);
   DeviceBuffer<float> d_out_scores(tile * k, im.dev);
   DeviceBuffer<idx_t> d_out_ids(tile * k, im.dev);
   // Sort path (Phase 0): sorted copy, ranks in/out, segment offsets, CUB temp.
@@ -297,14 +311,26 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
     args.n = static_cast<std::int64_t>(n);
     args.nq = static_cast<std::int64_t>(rows);
     args.d = static_cast<std::int64_t>(d);
-    if (im.config.distance_kernel == DistanceKernel::kTiled) {
+    const std::int64_t cand_stride =
+        bitonic_candidates(static_cast<std::int64_t>(n), static_cast<std::int64_t>(k));
+    if (fused) {
+      // Scoring + first selection pass in one kernel; candidates land in buffer A.
+      launch_fused_scores_topk(metric, args, static_cast<std::int64_t>(k), d_cand_keys_a.data(),
+                               d_cand_ranks_a.data(), cand_stride, s);
+    } else if (im.config.distance_kernel == DistanceKernel::kTiled) {
       launch_flat_scores_tiled(metric, args, s);
     } else {
       launch_flat_scores(metric, args, im.launch, s);
     }
     if (timed) e2.record(s);
 
-    if (bitonic) {
+    if (fused) {
+      bitonic_reduce_and_gather(metric, d_cand_keys_a.data(), d_cand_ranks_a.data(), cand_stride, cand_stride,
+                                static_cast<std::int64_t>(rows), static_cast<std::int64_t>(k),
+                                im.ids_by_rank.data(), d_cand_keys_a.data(), d_cand_ranks_a.data(),
+                                d_cand_keys_b.data(), d_cand_ranks_b.data(), d_out_scores.data(),
+                                d_out_ids.data(), s);
+    } else if (bitonic) {
       topk_select_bitonic(metric, d_scores.data(), static_cast<std::int64_t>(rows),
                           static_cast<std::int64_t>(n), static_cast<std::int64_t>(k), im.ids_by_rank.data(),
                           d_cand_keys_a.data(), d_cand_ranks_a.data(), d_cand_keys_b.data(),
