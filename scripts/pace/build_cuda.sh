@@ -40,7 +40,8 @@ if [[ -z "${ARCH}" ]]; then
   fi
 fi
 
-PY_ARGS=()
+# Explicit OFF so a cached ON from an earlier configure cannot linger.
+PY_ARGS=(-DWARPINDEX_BUILD_PYTHON=OFF)
 if [[ "${WARPINDEX_PYTHON:-1}" == "1" ]]; then
   PYBIND_DIR="$(python3 -m pybind11 --cmakedir 2>/dev/null || true)"
   if [[ -z "${PYBIND_DIR}" ]]; then
