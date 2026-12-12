@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-12 (Phase 0 GPU validation on PACE ICE)._
+_Last updated: 2026-12-12 (Phase 0 GPU-validated; Phase 1 step 1 tiled kernel validated)._
 
 Labels: **validated** = built and tested here · **unvalidated** = written but not
 compiled and/or not executed · **planned** = not written.
@@ -26,6 +26,11 @@ hardware with `cuda/12.6.1`, Spack GCC 12.3.0 and `python/3.11.9`, partition `ic
 | 7706974 | L40S | sm_89 | both CUDA tests passed (not skipped) |
 | 7707007 | H100 | sm_90 | with the Python extension: CUDA tests passed; **pytest 84 passed, 1 skipped** (the skip is the CPU-only-build check) |
 | 7707008 | H100 | sm_90 | smoke benchmark pipeline: 18/18 records `ok` (NumPy, CPU reference, CUDA via Python); Recall@10 = 1.0 for all |
+
+**Phase 1 step 1 (tiled scoring kernel):** correctness passed on H100 (job 7707155) and V100
+(7707156), 94 Python tests passed, bit-identical to the naive kernel. Profiled on H100 (7707157):
+scoring kernel 8.06 → 0.587 ms, DRAM 12.1 → 0.516 GB per tile; the CUB sort is now 92% of GPU
+time. See docs/experiments/PHASE1_STEP1_PROFILE_H100.md.
 
 The smoke run checks the pipeline only; its timings are not reported as results.
 **No performance results have been published yet** (the standard-profile baseline is pending).

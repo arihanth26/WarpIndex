@@ -49,7 +49,7 @@ Details: [System architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) ·
 | Core API: metrics (L2, IP, cosine), IDs, Top-K, tie-break, padding, validation | ✅ implemented, tested |
 | CPU exact-search reference index | ✅ implemented, tested (incl. ASan/UBSan) |
 | NumPy reference + C++ ↔ NumPy cross-validation | ✅ implemented, tested |
-| CUDA naive distance kernels, RAII device buffers, CUB Top-K, GPU flat index | ✅ correctness validated on V100, L40S and H100 (PACE ICE) |
+| CUDA distance kernels (naive + Phase 1 tiled), RAII device buffers, CUB Top-K, GPU flat index | ✅ correctness validated on V100, L40S and H100 (PACE ICE) |
 | CUDA correctness tests (auto-skip without GPU) | ✅ passing on V100, L40S and H100 |
 | Python bindings (pybind11) and `FlatIndex` wrapper | ✅ tested on CPU (CI) and H100 (PACE) |
 | Benchmark runner, workloads, NumPy baseline, schema, HTML report | ✅ plumbing tested; **no experiments run** |
@@ -134,8 +134,8 @@ Baselines will not be weakened to meet these targets, and missed targets will be
 
 | Phase | Focus |
 |---|---|
-| **0** | **Foundation: build, interfaces, CPU reference, initial CUDA, tests, benchmark infrastructure** *(current)* |
-| 1 | CUDA kernel optimisation: coalescing, tiling, warp reductions, vectorised loads, custom and fused Top-K, mixed precision, profiling |
+| 0 | Foundation: build, interfaces, CPU reference, initial CUDA, tests, benchmark infrastructure ✅ |
+| **1** | ***(current; step 1 tiled scoring done)*** CUDA kernel optimisation: coalescing, tiling, warp reductions, vectorised loads, custom and fused Top-K, mixed precision, profiling |
 | 2 | Approximate search: GPU k-means, IVF-Flat, PQ, IVF-PQ, pruning, exact reranking |
 | 3 | Hierarchical memory: pools, pinned memory, async transfers, GPU/CPU/NVMe placement, out-of-core |
 | 4 | Adaptive caching: static/LRU/LFU baselines, cost-aware caching, prefetching, distribution shift |

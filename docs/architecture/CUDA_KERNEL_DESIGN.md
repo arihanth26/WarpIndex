@@ -64,7 +64,7 @@ succeeded. Search workspaces are allocated per call; Phase 3 replaces that with 
 
 ## Phase 1 step 1: tiled, coalesced scoring kernel (`tiled_scores_kernel`)
 
-> **Status:** written on branch `phase1-tiled-kernel`; GPU correctness and profiling pending.
+> **Status:** correctness-validated on H100 and V100 (bit-identical to the naive kernel); profiled on H100: 13.7× faster than the naive kernel, 23.5× less DRAM traffic, 4.00 sectors/request ([profile](../experiments/PHASE1_STEP1_PROFILE_H100.md)).
 > Selected with `IndexConfig::distance_kernel = DistanceKernel::kTiled` (the new default) or
 > `distance_kernel="tiled"` in Python. `"naive"` keeps the Phase 0 kernel for comparison.
 
@@ -78,10 +78,11 @@ succeeded. Search workspaces are allocated per call; Phase 3 replaces that with 
 | Numerics | Same FMA sequence over dimensions `0 … d−1` as the naive kernel (no padded terms are added), so scores are **bit-identical**. This is enforced by `tiled_kernel_bit_identical_to_naive` and `test_tiled_equals_naive_bitwise` |
 | Shared memory | about 13 KB per block |
 
-Targets to check against the [Phase 0 profile](../experiments/PHASE0_PROFILE_H100.md)
-(H100, n = 10⁶, d = 128, 16-query tile): sectors per load request 16.45 → about 4; DRAM bytes
-per tile 12.1 GB → about 0.5 GB; kernel time 8.15 ms → lower (to be measured). The Top-K
-sort is unchanged in this step, so end-to-end gains are bounded until step 2.
+Measured against the [Phase 0 profile](../experiments/PHASE0_PROFILE_H100.md) (H100,
+n = 10⁶, d = 128, 16-query tile): sectors per load request 16.45 → 4.00; DRAM bytes per tile
+12.11 GB → 0.516 GB; kernel time 8.06 ms → 0.587 ms; SM throughput 6.1% → 79.9%. The Top-K
+sort is unchanged in this step and is now 92% of GPU time, so total GPU time per tile
+improved about 2.0×.
 
 ## Replacement roadmap (Phase 1)
 
@@ -89,7 +90,7 @@ Each step is measured against the Phase 0 baseline and the CPU oracle, one chang
 
 | # | Change | Expected effect | How we'll check |
 |---|---|---|---|
-| 1 | **Coalesced, shared-memory tiled scoring:** a block loads a `T_x × d_tile` database tile and a `T_q × d_tile` query tile into shared memory and computes a `T_q × T_x` score tile (GEMM-like) | Database rows reused across queries; coalesced loads | DRAM bytes per score, sectors per request |
+| 1 ✅ | **Coalesced, shared-memory tiled scoring** (done: 13.7×): a block loads a `T_x × d_tile` database tile and a `T_q × d_tile` query tile into shared memory and computes a `T_q × T_x` score tile (GEMM-like) | Database rows reused across queries; coalesced loads | DRAM bytes per score, sectors per request |
 | 2 | **Vectorised loads** (`float4` when `d % 4 == 0` and aligned, scalar tail otherwise) | Fewer load instructions, better sector use | `ld.global.v4`, memory throughput |
 | 3 | **Warp-level reductions** (`__shfl_down_sync`) for large `d` with one warp per pair | Parallelism when `n` is small and `d` is large | Kernel time vs `d` |
 | 4 | **Warp-level Top-K:** each warp keeps a sorted register queue of size `k ≤ 32·m` and merges candidates with shuffles (bitonic merge) | Removes the full sort; O(n) selection with a small constant | Top-K time vs `k`, `n` |
