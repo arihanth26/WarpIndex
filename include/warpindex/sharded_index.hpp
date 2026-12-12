@@ -15,8 +15,10 @@
 // internally; callers must not run concurrent searches on one sharded index.
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "warpindex/config.hpp"
@@ -34,13 +36,17 @@ class ShardedFlatIndex final : public Index {
   std::size_t dimension() const noexcept override { return config_.dimension; }
   Metric metric() const noexcept override { return config_.metric; }
   Device device() const noexcept override { return devices_.front(); }
-  std::size_t size() const noexcept override { return registry_.size(); }
+  std::size_t size() const noexcept override;
 
   void add(MatrixView vectors) override;
   void add_with_ids(MatrixView vectors, IdView ids) override;
   SearchResult search(MatrixView queries, const SearchParams& params) const override;
   void reset() override;
   IndexStats stats() const override;
+  void set_labels(IdView ids, const std::int32_t* labels) override;
+  std::size_t remove_ids(IdView ids) override;
+  void export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,
+                   std::vector<std::int32_t>& labels) const override;
 
   std::size_t num_shards() const noexcept { return shards_.size(); }
   const std::vector<Device>& devices() const noexcept { return devices_; }
@@ -54,6 +60,7 @@ class ShardedFlatIndex final : public Index {
   std::vector<Device> devices_;
   std::vector<std::unique_ptr<Index>> shards_;
   IdRegistry registry_;
+  std::unordered_map<idx_t, std::uint32_t> shard_of_;
 };
 
 /// Parses "cpu", "cuda:0" or a comma-separated list such as

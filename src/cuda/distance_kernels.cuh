@@ -45,6 +45,11 @@ struct FlatScoreArgs {
 
 /// Computes out[i] = ||x_i||_2 for each of `rows` rows of `x` (rows x d).
 /// One thread per row.
+/// Phase 6: scores[q * n + r] = worst score for every rank r whose label is
+/// deleted (< 0) or not in `mask`. rank_labels has n entries (rank order).
+void launch_mask_scores(Metric metric, float* scores, const std::int32_t* rank_labels, std::uint64_t mask,
+                        std::int64_t nq, std::int64_t n, cudaStream_t stream);
+
 void launch_row_norms(const float* x, std::int64_t rows, std::int64_t d, float* out,
                       const DistanceLaunchConfig& cfg, cudaStream_t stream);
 

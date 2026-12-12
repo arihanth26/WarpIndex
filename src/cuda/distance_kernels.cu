@@ -308,4 +308,27 @@ void launch_flat_scores_tiled(Metric metric, const FlatScoreArgs& args, cudaStre
   WARPINDEX_CUDA_CHECK_LAUNCH();
 }
 
+namespace {
+__global__ void mask_scores_kernel(float* scores, const std::int32_t* __restrict__ rank_labels,
+                                   std::uint64_t mask, std::int64_t total, std::int64_t n, float worst) {
+  for (std::int64_t i = blockIdx.x * static_cast<std::int64_t>(blockDim.x) + threadIdx.x; i < total;
+       i += static_cast<std::int64_t>(gridDim.x) * blockDim.x) {
+    const std::int32_t l = rank_labels[i % n];
+    if (l < 0 || ((mask >> l) & 1u) == 0) scores[i] = worst;
+  }
+}
+}  // namespace
+
+void launch_mask_scores(Metric metric, float* scores, const std::int32_t* rank_labels, std::uint64_t mask,
+                        std::int64_t nq, std::int64_t n, cudaStream_t stream) {
+  const std::int64_t total = nq * n;
+  if (total == 0) return;
+  const int threads = 256;
+  const auto blocks =
+      static_cast<unsigned>(std::min<std::int64_t>((total + threads - 1) / threads, 65535 * 8));
+  mask_scores_kernel<<<blocks, threads, 0, stream>>>(scores, rank_labels, mask, total, n,
+                                                     worst_score(metric));
+  WARPINDEX_CUDA_CHECK_LAUNCH();
+}
+
 }  // namespace warpindex::cuda

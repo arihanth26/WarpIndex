@@ -18,6 +18,8 @@ warpindex_add_test(test_cpu_flat_index LABEL cpu SOURCES cpp/test_cpu_flat_index
 warpindex_add_test(test_api            LABEL cpu SOURCES cpp/test_api.cpp)
 warpindex_add_test(test_sharded        LABEL cpu SOURCES cpp/test_sharded.cpp)
 warpindex_add_test(test_ivf            LABEL cpu SOURCES cpp/test_ivf.cpp)
+warpindex_add_test(test_ivf_pq         LABEL cpu SOURCES cpp/test_ivf_pq.cpp)
+warpindex_add_test(test_filters_persistence LABEL cpu SOURCES cpp/test_filters_persistence.cpp)
 
 # Keep the C++ example compiling (and runnable on the CPU) as part of the test suite.
 add_executable(warpindex_example_quickstart ${PROJECT_SOURCE_DIR}/examples/cpp_quickstart.cpp)

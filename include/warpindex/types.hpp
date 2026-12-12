@@ -20,6 +20,14 @@ using idx_t = std::int64_t;
 
 inline constexpr idx_t kInvalidId = -1;
 
+/// Vector labels (Phase 6 filtering): every stored vector has a label in
+/// [0, kMaxLabel] (default 0). SearchParams::label_mask selects the labels a
+/// search may return (bit L set = label L allowed). Deleted vectors carry the
+/// internal label kDeletedLabel and are never returned.
+inline constexpr int kMaxLabel = 63;
+inline constexpr std::int32_t kDeletedLabel = -1;
+inline constexpr std::uint64_t kAllLabels = ~std::uint64_t{0};
+
 /// Supported distance / similarity metrics.
 ///
 /// | Metric       | Score returned            | Better score | Sort order |

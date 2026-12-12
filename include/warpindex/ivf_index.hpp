@@ -26,6 +26,10 @@
 #include "warpindex/index.hpp"
 #include "warpindex/vector_store.hpp"
 
+namespace warpindex::detail {
+class LabelTable;
+}
+
 namespace warpindex {
 
 struct IvfConfig {
@@ -35,6 +39,11 @@ struct IvfConfig {
   std::uint64_t seed = 1234;  ///< Training sample and initialisation seed.
   /// Training uses at most this many vectors (a seeded random sample).
   std::size_t max_train_points = std::size_t{256} * 1024;
+  /// Phase 1 mixed precision (GPU IVF-Flat only): store list vectors on the
+  /// device as FP16 (half the memory and bandwidth), accumulate in FP32.
+  /// Scores then carry FP16 rounding error (~1e-3 relative); the CPU
+  /// reference ignores this flag.
+  bool fp16_storage = false;
 
   void validate() const;  ///< Throws InvalidArgument.
 };
@@ -50,8 +59,16 @@ class IvfIndex : public Index {
   virtual void set_nprobe(std::size_t nprobe) = 0;
   /// nlist x dimension, row-major (empty before training).
   virtual std::vector<float> centroids() const = 0;
-  /// Vectors per inverted list (nlist entries).
+  /// Vectors per inverted list (nlist entries; deleted vectors included).
   virtual std::vector<std::size_t> list_sizes() const = 0;
+
+  /// Installs pre-trained centroids (nlist x dimension) instead of running
+  /// k-means, e.g. when loading a saved index. Only while the index is empty.
+  virtual void set_centroids(const std::vector<float>& centroids) = 0;
+
+  /// The `nprobe` best lists per query (nq x nprobe, best first; ties ->
+  /// smaller list index). Used for probe-trace studies (Phase 4 caching).
+  virtual std::vector<std::int64_t> probe_lists(MatrixView queries, std::size_t nprobe) const = 0;
 };
 
 /// CPU reference implementation (the IVF correctness oracle): double-precision
@@ -63,9 +80,16 @@ class IvfFlatIndex final : public IvfIndex {
   std::size_t dimension() const noexcept override { return config_.dimension; }
   Metric metric() const noexcept override { return config_.metric; }
   Device device() const noexcept override { return Device::cpu(); }
-  std::size_t size() const noexcept override { return store_.size(); }
+  std::size_t size() const noexcept override;
+  ~IvfFlatIndex() override;
 
   void train(MatrixView vectors) override;
+  void set_centroids(const std::vector<float>& centroids) override;
+  std::vector<std::int64_t> probe_lists(MatrixView queries, std::size_t nprobe) const override;
+  void set_labels(IdView ids, const std::int32_t* labels) override;
+  std::size_t remove_ids(IdView ids) override;
+  void export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,
+                   std::vector<std::int32_t>& labels) const override;
   bool is_trained() const noexcept override { return !centroids_.empty(); }
   const IvfConfig& ivf_config() const noexcept override { return ivf_; }
   void set_nprobe(std::size_t nprobe) override;
@@ -80,13 +104,14 @@ class IvfFlatIndex final : public IvfIndex {
 
  private:
   void add_rows(MatrixView vectors, const std::vector<idx_t>& ids);
-  std::vector<std::size_t> nearest_lists(const float* v, std::size_t count) const;
+  std::vector<std::pair<float, idx_t>> nearest_lists(const float* v, std::size_t count) const;
 
   IndexConfig config_;
   IvfConfig ivf_;
   std::vector<float> centroids_;
   HostVectorStore store_;
   std::vector<std::vector<std::size_t>> lists_;  // row indices into store_
+  std::unique_ptr<detail::LabelTable> labels_;
 };
 
 /// Creates an IVF-Flat index on config.device (CPU reference or CUDA).

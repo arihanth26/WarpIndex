@@ -89,6 +89,10 @@ set(WARPINDEX_CORE_SOURCES
   src/cpu/distances.cpp
   src/cpu/cpu_flat_index.cpp
   src/cpu/ivf_flat_index.cpp
+  src/cpu/ivf_pq_index.cpp
+  src/index/ivf_pq_base.cpp
+  src/index/pq.cpp
+  src/index/persistence.cpp
   src/index/kmeans.cpp
   src/runtime/runtime.cpp
   src/distributed/sharded_flat_index.cpp)
@@ -100,6 +104,7 @@ if(WARPINDEX_ENABLE_CUDA)
     src/cuda/topk.cu
     src/cuda/fused_topk.cu
     src/cuda/gpu_ivf_flat_index.cu
+    src/cuda/gpu_ivf_pq_index.cu
     src/cuda/gpu_flat_index.cu)
 endif()
 

@@ -18,6 +18,7 @@
 #include "cuda/fused_topk.cuh"
 #include "cuda/gpu_flat_index.hpp"
 #include "cuda/topk.cuh"
+#include "index/labels.hpp"
 #include "index/validation.hpp"
 #include "warpindex/error.hpp"
 #include "warpindex/vector_store.hpp"
@@ -57,14 +58,21 @@ struct GpuFlatIndex::Impl {
   DeviceBuffer<float> norms;               // capacity_rows (cosine only)
   DeviceBuffer<std::int32_t> rank_to_row;  // n, ascending-ID order -> row
   DeviceBuffer<idx_t> ids_by_rank;         // n, ascending IDs
+  // Phase 6: labels/tombstones (host, insertion order) and their rank-order
+  // device copy, re-uploaded lazily after a change.
+  ::warpindex::detail::LabelTable labels;
+  std::vector<std::int32_t> h_rank_to_row;
+  DeviceBuffer<std::int32_t> rank_labels;
+  bool labels_dirty = true;
+  void upload_labels();
 
   std::size_t n() const noexcept { return registry.size(); }
   std::size_t d() const noexcept { return config.dimension; }
   bool cosine() const noexcept { return config.metric == Metric::kCosine; }
 
   void add_rows(MatrixView v, const std::vector<idx_t>& new_ids);
-  std::size_t plan_tile(std::size_t nq, std::size_t k) const;
   enum class Path { kSort, kBitonic, kFused };
+  std::size_t plan_tile(std::size_t nq, std::size_t k, Path path) const;
   // Resolves the configured algorithm for this k (see TopKAlgorithm docs).
   Path path_for(std::size_t k) const noexcept {
     const TopKAlgorithm alg = config.topk_algorithm;
@@ -138,14 +146,28 @@ void GpuFlatIndex::Impl::add_rows(MatrixView v, const std::vector<idx_t>& new_id
   rank_to_row = std::move(new_rank_to_row);
   ids_by_rank = std::move(new_ids_by_rank);
   registry.commit(new_ids);
+  labels.append(new_ids);
+  h_rank_to_row = std::move(order);
+  labels_dirty = true;
 }
 
-std::size_t GpuFlatIndex::Impl::plan_tile(std::size_t nq, std::size_t k) const {
+void GpuFlatIndex::Impl::upload_labels() {
+  if (!labels_dirty) return;
+  const std::size_t nn = n();
+  std::vector<std::int32_t> by_rank(nn);
+  for (std::size_t r = 0; r < nn; ++r) by_rank[r] = labels.label(static_cast<std::size_t>(h_rank_to_row[r]));
+  DeviceBuffer<std::int32_t> buf(nn, dev);
+  buf.copy_from_host(by_rank.data(), nn, 0, stream.get());
+  stream.synchronize();
+  rank_labels = std::move(buf);
+  labels_dirty = false;
+}
+
+std::size_t GpuFlatIndex::Impl::plan_tile(std::size_t nq, std::size_t k, Path path) const {
   const std::size_t nn = n();
   if (nq == 0) return 0;
   if (nn == 0) return std::min(nq, kMaxQueryTile);
   const std::size_t budget = config.max_workspace_bytes;
-  const Path path = path_for(k);
   if (path != Path::kSort) {
     // Bitonic path: scores (4n) + two candidate buffers of (key, rank) pairs
     // (2 * 8 * candidates) + query (4d) + query norm (4) + results (12k).
@@ -211,7 +233,40 @@ Device GpuFlatIndex::device() const noexcept {
   return impl_->config.device;
 }
 std::size_t GpuFlatIndex::size() const noexcept {
-  return impl_->n();
+  return impl_->labels.live();
+}
+
+void GpuFlatIndex::set_labels(IdView ids, const std::int32_t* labels) {
+  impl_->labels.set(ids, labels);
+  impl_->labels_dirty = true;
+}
+
+std::size_t GpuFlatIndex::remove_ids(IdView ids) {
+  const std::size_t removed = impl_->labels.remove(ids).size();
+  if (removed) impl_->labels_dirty = true;
+  return removed;
+}
+
+void GpuFlatIndex::export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,
+                               std::vector<std::int32_t>& labels) const {
+  Impl& im = *impl_;
+  const std::size_t nn = im.n(), d = im.d();
+  std::vector<float> all(nn * d);
+  if (nn) {
+    DeviceGuard guard(im.dev);
+    im.base.copy_to_host(all.data(), nn * d, 0, im.stream.get());
+    im.stream.synchronize();
+  }
+  vectors.clear();
+  ids.clear();
+  labels.clear();
+  for (std::size_t r = 0; r < nn; ++r) {
+    if (im.labels.label(r) == kDeletedLabel) continue;
+    vectors.insert(vectors.end(), all.begin() + static_cast<std::ptrdiff_t>(r * d),
+                   all.begin() + static_cast<std::ptrdiff_t>((r + 1) * d));
+    ids.push_back(im.registry.ids()[r]);
+    labels.push_back(im.labels.label(r));
+  }
 }
 
 void GpuFlatIndex::add(MatrixView vectors) {
@@ -234,11 +289,15 @@ void GpuFlatIndex::reset() {
   impl_->ids_by_rank.release();
   impl_->capacity_rows = 0;
   impl_->registry.clear();
+  impl_->labels.clear();
+  impl_->h_rank_to_row.clear();
+  impl_->rank_labels.release();
+  impl_->labels_dirty = true;
 }
 
 std::size_t GpuFlatIndex::plan_query_tile(std::size_t num_queries, std::size_t k) const {
   DeviceGuard guard(impl_->dev);
-  return impl_->plan_tile(num_queries, k);
+  return impl_->plan_tile(num_queries, k, impl_->path_for(k));
 }
 
 SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params) const {
@@ -257,16 +316,20 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
   ::warpindex::detail::validate_shape_overflow(nq, k, "result");
   result.scores.assign(nq * k, worst_score(metric));
   result.ids.assign(nq * k, kInvalidId);
-  if (nq == 0 || n == 0) return result;  // empty index: all slots padded
+  if (nq == 0 || n == 0 || params.label_mask == 0) return result;  // nothing can match: all padded
 
   DeviceGuard guard(im.dev);
   cudaStream_t s = im.stream.get();
-  const std::size_t tile = im.plan_tile(nq, k);
+  // Phase 6: filtering needs the score row, so the fused path falls back to bitonic.
+  const bool filtered = !im.labels.unfiltered(params.label_mask);
+  if (filtered) im.upload_labels();
+  Impl::Path path = im.path_for(k);
+  if (filtered && path == Impl::Path::kFused) path = Impl::Path::kBitonic;
+  const std::size_t tile = im.plan_tile(nq, k, path);
 
   // Workspace sized for the largest tile; freed when this call returns.
   DeviceBuffer<float> d_queries(tile * d, im.dev);
   DeviceBuffer<float> d_qnorms(im.cosine() ? tile : 0, im.dev);
-  const Impl::Path path = im.path_for(k);
   const bool bitonic = path != Impl::Path::kSort;  // bitonic or fused
   const bool fused = path == Impl::Path::kFused;
   DeviceBuffer<float> d_scores(fused ? 0 : tile * n, im.dev);
@@ -322,6 +385,10 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
     } else {
       launch_flat_scores(metric, args, im.launch, s);
     }
+    if (filtered) {
+      launch_mask_scores(metric, d_scores.data(), im.rank_labels.data(), params.label_mask,
+                         static_cast<std::int64_t>(rows), static_cast<std::int64_t>(n), s);
+    }
     if (timed) e2.record(s);
 
     if (fused) {
@@ -372,6 +439,13 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
     }
   }
   im.stream.synchronize();  // results are in pageable host memory owned by `result`
+  if (filtered) {
+    // Masked rows carry the worst score: anything with it is padding, not a match.
+    const float worst = worst_score(metric);
+    for (std::size_t i = 0; i < result.ids.size(); ++i) {
+      if (result.scores[i] == worst) result.ids[i] = kInvalidId;
+    }
+  }
   return result;
 }
 
@@ -381,9 +455,10 @@ IndexStats GpuFlatIndex::stats() const {
   s.dimension = dimension();
   s.metric = metric();
   s.device = device();
-  s.host_bytes = impl_->registry.memory_bytes();
-  s.device_bytes =
-      impl_->base.bytes() + impl_->norms.bytes() + impl_->rank_to_row.bytes() + impl_->ids_by_rank.bytes();
+  s.host_bytes =
+      impl_->registry.memory_bytes() + impl_->labels.memory_bytes() + 4 * impl_->h_rank_to_row.size();
+  s.device_bytes = impl_->base.bytes() + impl_->norms.bytes() + impl_->rank_to_row.bytes() +
+                   impl_->ids_by_rank.bytes() + impl_->rank_labels.bytes();
   return s;
 }
 

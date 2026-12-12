@@ -14,8 +14,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "warpindex/config.hpp"
+#include "warpindex/error.hpp"
 #include "warpindex/matrix.hpp"
 #include "warpindex/search.hpp"
 #include "warpindex/types.hpp"
@@ -67,6 +69,34 @@ class Index {
   virtual void reset() = 0;
 
   virtual IndexStats stats() const = 0;
+
+  // ---- Optional capabilities (default: NotSupported) -----------------------
+
+  /// Phase 6: sets the label (0..kMaxLabel) of existing, non-deleted IDs.
+  /// All inputs are validated before anything changes.
+  virtual void set_labels(IdView ids, const std::int32_t* labels) {
+    (void)ids;
+    (void)labels;
+    throw NotSupported("this index type does not support labels");
+  }
+
+  /// Phase 6: deletes IDs (tombstones; storage is reclaimed by save/load or
+  /// reset). Unknown or already-deleted IDs are ignored. Returns the number of
+  /// vectors deleted. Deleted IDs stay reserved (cannot be re-added).
+  virtual std::size_t remove_ids(IdView ids) {
+    (void)ids;
+    throw NotSupported("this index type does not support deletion");
+  }
+
+  /// Persistence (Phase 8): copies the live (non-deleted) rows in insertion
+  /// order: vectors (rows x dimension), IDs and labels.
+  virtual void export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,
+                           std::vector<std::int32_t>& labels) const {
+    (void)vectors;
+    (void)ids;
+    (void)labels;
+    throw NotSupported("this index type cannot export its vectors");
+  }
 
  protected:
   Index() = default;

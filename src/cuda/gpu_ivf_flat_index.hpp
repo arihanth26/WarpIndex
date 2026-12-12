@@ -31,6 +31,10 @@
 
 namespace warpindex::cuda {
 
+/// Nearest centroid per point on the GPU (ties -> smaller index). Shared by the GPU IVF indexes.
+void ivf_assign_gpu(const IndexConfig& c, MatrixView points, MatrixView cents,
+                    std::vector<std::int64_t>& out);
+
 class GpuIvfFlatIndex final : public IvfIndex {
  public:
   GpuIvfFlatIndex(const IndexConfig& config, const IvfConfig& ivf);
@@ -45,6 +49,12 @@ class GpuIvfFlatIndex final : public IvfIndex {
   bool is_trained() const noexcept override;
   const IvfConfig& ivf_config() const noexcept override;
   void set_nprobe(std::size_t nprobe) override;
+  void set_centroids(const std::vector<float>& centroids) override;
+  std::vector<std::int64_t> probe_lists(MatrixView queries, std::size_t nprobe) const override;
+  void set_labels(IdView ids, const std::int32_t* labels) override;
+  std::size_t remove_ids(IdView ids) override;
+  void export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,
+                   std::vector<std::int32_t>& labels) const override;
   std::vector<float> centroids() const override;
   std::vector<std::size_t> list_sizes() const override;
 

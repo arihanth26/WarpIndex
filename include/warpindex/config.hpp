@@ -112,6 +112,21 @@ struct SearchParams {
   /// default (IvfConfig::nprobe); values above nlist are clamped to nlist.
   /// Flat indexes ignore it.
   std::int64_t nprobe = 0;
+
+  /// Phase 6: allowed labels (bit L = label L). Default: all labels. Indexes
+  /// without label support throw NotSupported for any other value.
+  std::uint64_t label_mask = kAllLabels;
+
+  /// Phase 5 (IVF only): adaptive probing. 0 = off (probe exactly nprobe
+  /// lists). r > 0: probe the best list, then every further list (up to
+  /// nprobe) whose centroid score is within a relative gap r of the best:
+  ///   L2:            d_c <= d_best * (1 + r)
+  ///   IP / cosine:   s_c >= s_best - r * |s_best|
+  double adaptive_ratio = 0.0;
+
+  /// IVF-PQ only: re-score the best k * rerank approximate candidates exactly
+  /// (needs IvfPqConfig::keep_raw). 0 = return approximate (PQ) scores.
+  std::int64_t rerank = 0;
 };
 
 }  // namespace warpindex

@@ -92,6 +92,7 @@ void ShardedFlatIndex::add_rows(MatrixView vectors, const std::vector<idx_t>& id
     if (count == 0) continue;
     const MatrixView part{vectors.row(row), count, vectors.cols};
     shards_[order[j]]->add_with_ids(part, IdView{ids.data() + row, count});
+    for (std::size_t i = row; i < row + count; ++i) shard_of_[ids[i]] = static_cast<std::uint32_t>(order[j]);
     row += count;
   }
   registry_.commit(ids);
@@ -165,6 +166,59 @@ SearchResult ShardedFlatIndex::search(MatrixView queries, const SearchParams& pa
 void ShardedFlatIndex::reset() {
   for (auto& sh : shards_) sh->reset();
   registry_.clear();
+  shard_of_.clear();
+}
+
+std::size_t ShardedFlatIndex::size() const noexcept {
+  std::size_t n = 0;
+  for (const auto& sh : shards_) n += sh->size();
+  return n;
+}
+
+void ShardedFlatIndex::set_labels(IdView ids, const std::int32_t* labels) {
+  if (ids.size > 0 && labels == nullptr) throw InvalidArgument("labels: null pointer");
+  std::vector<std::vector<idx_t>> sid(shards_.size());
+  std::vector<std::vector<std::int32_t>> slab(shards_.size());
+  for (std::size_t i = 0; i < ids.size; ++i) {
+    const auto it = shard_of_.find(ids.data[i]);
+    if (it == shard_of_.end())
+      throw InvalidArgument("labels: ID " + std::to_string(ids.data[i]) + " is not in the index");
+    if (labels[i] < 0 || labels[i] > kMaxLabel) throw InvalidArgument("labels: value outside [0, 63]");
+    sid[it->second].push_back(ids.data[i]);
+    slab[it->second].push_back(labels[i]);
+  }
+  for (std::size_t s = 0; s < shards_.size(); ++s) {
+    if (!sid[s].empty()) shards_[s]->set_labels(IdView{sid[s].data(), sid[s].size()}, slab[s].data());
+  }
+}
+
+std::size_t ShardedFlatIndex::remove_ids(IdView ids) {
+  std::vector<std::vector<idx_t>> sid(shards_.size());
+  for (std::size_t i = 0; i < ids.size; ++i) {
+    const auto it = shard_of_.find(ids.data[i]);
+    if (it != shard_of_.end()) sid[it->second].push_back(ids.data[i]);
+  }
+  std::size_t n = 0;
+  for (std::size_t s = 0; s < shards_.size(); ++s) {
+    if (!sid[s].empty()) n += shards_[s]->remove_ids(IdView{sid[s].data(), sid[s].size()});
+  }
+  return n;
+}
+
+void ShardedFlatIndex::export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,
+                                   std::vector<std::int32_t>& labels) const {
+  vectors.clear();
+  ids.clear();
+  labels.clear();
+  std::vector<float> v;
+  std::vector<idx_t> i;
+  std::vector<std::int32_t> l;
+  for (const auto& sh : shards_) {
+    sh->export_rows(v, i, l);
+    vectors.insert(vectors.end(), v.begin(), v.end());
+    ids.insert(ids.end(), i.begin(), i.end());
+    labels.insert(labels.end(), l.begin(), l.end());
+  }
 }
 
 IndexStats ShardedFlatIndex::stats() const {

@@ -15,6 +15,10 @@
 #include "warpindex/index.hpp"
 #include "warpindex/vector_store.hpp"
 
+namespace warpindex::detail {
+class LabelTable;
+}
+
 namespace warpindex {
 
 namespace reference {
@@ -47,13 +51,18 @@ class CpuFlatIndex final : public Index {
   std::size_t dimension() const noexcept override { return store_.dimension(); }
   Metric metric() const noexcept override { return metric_; }
   Device device() const noexcept override { return Device::cpu(); }
-  std::size_t size() const noexcept override { return store_.size(); }
+  std::size_t size() const noexcept override;
 
   void add(MatrixView vectors) override;
   void add_with_ids(MatrixView vectors, IdView ids) override;
   SearchResult search(MatrixView queries, const SearchParams& params) const override;
   void reset() override;
   IndexStats stats() const override;
+  void set_labels(IdView ids, const std::int32_t* labels) override;
+  std::size_t remove_ids(IdView ids) override;
+  void export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,
+                   std::vector<std::int32_t>& labels) const override;
+  ~CpuFlatIndex() override;
 
   /// Direct access to stored vectors (row-major, insertion order).
   const HostVectorStore& store() const noexcept { return store_; }
@@ -61,6 +70,7 @@ class CpuFlatIndex final : public Index {
  private:
   Metric metric_;
   HostVectorStore store_;
+  std::unique_ptr<detail::LabelTable> labels_;
 };
 
 }  // namespace warpindex

@@ -49,6 +49,10 @@ class GpuFlatIndex final : public Index {
   SearchResult search(MatrixView queries, const SearchParams& params) const override;
   void reset() override;
   IndexStats stats() const override;
+  void set_labels(IdView ids, const std::int32_t* labels) override;
+  std::size_t remove_ids(IdView ids) override;
+  void export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,
+                   std::vector<std::int32_t>& labels) const override;
 
   /// Query tile size that search() would use for this many queries (for
   /// tests and benchmark planning). Throws ResourceLimitExceeded if even one
