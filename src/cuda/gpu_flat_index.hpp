@@ -6,8 +6,8 @@
 // translation units — the factory, the Python bindings, tests — can use it
 // with any C++17 compiler.
 //
-// STATUS: experimentally unvalidated — not yet compiled or executed on GPU
-// hardware. See docs/DEVELOPMENT_STATUS.md.
+// STATUS: correctness-validated on NVIDIA V100 (sm_70) and H100 (sm_90), PACE ICE,
+// 2026-12-12. Performance not yet characterised. See docs/DEVELOPMENT_STATUS.md.
 //
 // Search algorithm (per query tile of size T):
 //   1. upload T queries (pageable H2D copy on the index stream);

@@ -2,8 +2,8 @@
 //
 // Naive FP32 distance / similarity kernels.
 //
-// STATUS: experimentally unvalidated — not yet compiled or executed on GPU
-// hardware. See docs/DEVELOPMENT_STATUS.md.
+// STATUS: correctness-validated on NVIDIA V100 (sm_70) and H100 (sm_90), PACE ICE,
+// 2026-12-12. Performance not yet characterised. See docs/DEVELOPMENT_STATUS.md.
 //
 // Thread mapping (flat score kernels)
 // -----------------------------------

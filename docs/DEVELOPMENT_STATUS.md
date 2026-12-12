@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-04 (Phase 0 foundation commit)._
+_Last updated: 2026-12-12 (Phase 0 GPU validation on PACE ICE)._
 
 Labels: **validated** = built and tested here · **unvalidated** = written but not
 compiled and/or not executed · **planned** = not written.
@@ -16,7 +16,18 @@ GitHub Actions CI (run on the pushed commits) adds what this machine could not d
 **nvcc compile** (CUDA 12.4.1 container, sm_70/80/90, compile and link only, no GPU) and a
 **pybind11 wheel build** with the Python tests run against it. All six CI jobs pass.
 
-**No GPU code has been executed. No benchmark has been run.**
+**GPU validation on PACE ICE (2026-12-12).** The CUDA path was built and tested on real
+hardware with `cuda/12.6.1`, Spack GCC 12.3.0 and `python/3.11.9`, partition `ice-gpu`:
+
+| Job | GPU | Arch | Result |
+|---|---|---|---|
+| 7706972 | V100 | sm_70 | `test_cuda_device_buffer` and `test_cuda_flat_index` passed; pytest 62 passed, 23 skipped (no Python extension in that build) |
+| 7706975 | H100 80GB HBM3 | sm_90 | both CUDA tests passed; pytest 62 passed, 23 skipped (same reason) |
+| 7707007 | H100 | sm_90 | with the Python extension: CUDA tests passed; **pytest 84 passed, 1 skipped** (the skip is the CPU-only-build check) |
+| 7707008 | H100 | sm_90 | smoke benchmark pipeline: 18/18 records `ok` (NumPy, CPU reference, CUDA via Python); Recall@10 = 1.0 for all |
+
+The smoke run checks the pipeline only; its timings are not reported as results.
+**No performance results have been published yet** (the standard-profile baseline is pending).
 
 ## Component status
 
@@ -28,13 +39,13 @@ GitHub Actions CI (run on the pushed commits) adds what this machine could not d
 | NumPy reference | validated | `tests/python/test_reference.py` |
 | C++ ↔ NumPy oracle cross-validation | validated | CTest `python_cpp_numpy_crosscheck` (16 pytest cases through `warpindex_reference_cli`) |
 | C++ example | validated (CPU) | CTest `example_quickstart_cpu` |
-| CUDA kernels, CUB Top-K, `GpuFlatIndex`, `DeviceBuffer` | **compiled, not executed** | nvcc 12.4 compile + link in CI (`cuda-compile` job), no compiler warnings. Earlier, a clang host-side syntax check against stub headers caught and fixed one namespace bug. |
-| CUDA tests (`tests/cuda`, 18 cases) | **compiled, not executed** | Built in the CI `cuda-compile` job; they exit 77 (skipped) without a GPU |
-| pybind11 module, `FlatIndex` wrapper | validated (CPU device) | CI `python-extension`: `pip install .` builds the wheel; 57 passed, 28 skipped (skips: CUDA-only tests, plus the CLI cross-check that CTest runs) |
+| CUDA kernels, CUB Top-K, `GpuFlatIndex`, `DeviceBuffer` | **validated (V100, H100)** | Correctness against the CPU oracle on PACE V100 and H100 (jobs 7706972, 7706975, 7707007); also compiles cleanly with nvcc 12.4 in CI. |
+| CUDA tests (`tests/cuda`, 18 cases) | validated | Passed on V100 and H100 (not skipped) |
+| pybind11 module, `FlatIndex` wrapper | validated (CPU and CUDA devices) | CI `python-extension`: `pip install .` builds the wheel; 57 passed, 28 skipped (skips: CUDA-only tests, plus the CLI cross-check that CTest runs) |
 | Benchmark generators, NumPy baseline, runner, schema, report | validated (plumbing) | `tests/python/test_benchmarks.py` (27 cases, tiny inputs in temporary directories; no performance numbers asserted or kept) |
 | C++ benchmark driver | validated (CPU plumbing) | Built in `cpu-release`; emits valid JSON; CUDA request fails cleanly in a CPU build |
 | FAISS adapters | **unvalidated** | FAISS not installed |
-| PACE SLURM templates, profiling wrappers | **unvalidated** | `bash -n` syntax check only; never submitted |
+| PACE SLURM templates | validated | `run_correctness.slurm` and `run_single_gpu.slurm` ran successfully on ICE; `run_profiling.slurm` running |
 | CI workflow | validated | Runs 47429819643 and 47430264598: cpu (gcc), cpu (clang), sanitizers, python-extension, format, cuda-compile all pass |
 | Phases 1–10 | planned | — |
 
@@ -59,7 +70,8 @@ python3 -m benchmarks.runners.run_benchmark --profile {smoke,standard,large} --d
 
 ## Known limitations
 
-- The CUDA code compiles but has never run. Expect runtime fixes during the first PACE correctness job.
+- A100 (sm_80) and L40S (sm_89) correctness runs are queued, not yet confirmed.
+- PACE's system Python 3.9 has no development headers; the Python extension needs `module load python/3.11.9` (see scripts/pace/README.md).
 - GPU Top-K = full segmented sort; the `(tile × n)` workspace limits large `n` (about 3 queries per tile at n = 10⁷ with 512 MiB).
 - Naive uncoalesced FP32 kernels; pageable transfers; per-call workspace allocation; one stream per index.
 - GPU `add` rebuilds the ID-order map (O(n log n) host + O(n) upload).

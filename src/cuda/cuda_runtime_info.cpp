@@ -2,8 +2,7 @@
 //
 // CUDA runtime capability queries (compiled only in CUDA builds).
 //
-// STATUS: experimentally unvalidated — not yet compiled or executed on GPU
-// hardware. See docs/DEVELOPMENT_STATUS.md.
+// STATUS: validated on NVIDIA V100 and H100, PACE ICE, 2026-12-12.
 #include <cuda_runtime_api.h>
 
 #include <string>

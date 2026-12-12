@@ -1,8 +1,9 @@
 # CUDA kernel design
 
-> **Status:** every kernel described here is **experimentally unvalidated**. The code
-> compiles and links with `nvcc` (CUDA 12.4, sm_70/80/90) in the CI `cuda-compile` job, with
-> no compiler warnings, but it has **never been executed on a GPU**. Validation is the first
+> **Status:** the kernels below are **correctness-validated** against the CPU and NumPy
+> references on NVIDIA V100 (sm_70) and H100 (sm_90) on PACE ICE (2026-12-12), using CUDA
+> 12.6.1. Their **performance has not yet been characterised**: the memory-behaviour notes
+> below are expectations to confirm with Nsight Compute. Validation is the first
 > PACE ICE task (see [PHASE0_HANDOFF.md](../PHASE0_HANDOFF.md)).
 
 ## Phase 0 kernels (`src/cuda/`)

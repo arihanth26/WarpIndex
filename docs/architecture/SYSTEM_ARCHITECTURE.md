@@ -14,7 +14,7 @@ correctness references, a first CUDA path, and infrastructure for measuring.
         │  make_flat_index(config)       backend dispatch on Device
         ├──────────────────────────────┐
         ▼                              ▼
- CPU backend (src/cpu)           CUDA backend (src/cuda)            [unvalidated]
+ CPU backend (src/cpu)           CUDA backend (src/cuda)            [validated: V100, H100]
    reference distances (f64)       GpuFlatIndex (pimpl, no CUDA in header)
    CpuFlatIndex (partial_sort)     naive score kernels · CUB segmented-sort Top-K
         │                          DeviceBuffer / CudaStream / CudaEvent (RAII)
@@ -34,7 +34,7 @@ Future modules have a home but no placeholder code yet: `src/memory` (Phase 3),
 | `include/warpindex/` | Public, CUDA-free headers: types, config, matrix views, results, `Index` | implemented |
 | `src/index/` | Validation, ID registry, host vector store, metric/device parsing, factory | implemented, tested |
 | `src/cpu/` | Reference distances (float64 accumulation), `CpuFlatIndex` | implemented, tested |
-| `src/cuda/` | Naive FP32 kernels, CUB Top-K, `GpuFlatIndex`, RAII CUDA wrappers | compiles with nvcc 12.4 in CI; **not run on a GPU** |
+| `src/cuda/` | Naive FP32 kernels, CUB Top-K, `GpuFlatIndex`, RAII CUDA wrappers | correctness-validated on V100 and H100 (PACE ICE) |
 | `src/runtime/` | `version()`, `built_with_cuda()`, `cuda_device_count()` | implemented (CPU path tested) |
 | `src/bindings/` | pybind11 module `warpindex._warpindex` | built as a wheel and tested (CPU) in CI |
 | `python/warpindex/` | `FlatIndex` wrapper, NumPy reference | tested (CPU device) in CI; reference tested locally and in CI |

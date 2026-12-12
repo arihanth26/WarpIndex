@@ -8,9 +8,10 @@ memory efficiency and multi-GPU scalability at high recall. To get there it plan
 kernels, fused similarity + Top-K selection, IVF indexing, a GPU/CPU/NVMe memory hierarchy,
 adaptive caching and query-adaptive search budgets.
 
-> **Project status: Phase 0 (foundation).** The CPU path and the Python extension are
-> implemented and tested. The CUDA code **compiles with nvcc** (CUDA 12.4, sm_70/80/90, in
-> CI) but is **experimentally unvalidated**: it has **not yet been run on a GPU**. **No performance results exist yet**, and none are
+> **Project status: Phase 0 (foundation), GPU-validated.** The CPU path, the Python
+> extension and the CUDA flat index pass their correctness tests, including on NVIDIA V100
+> and H100 GPUs on Georgia Tech's PACE ICE cluster. **No performance results are published
+> yet**: the baseline benchmark is in progress. **No performance results exist yet**, and none are
 > claimed here. See [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md).
 
 ## Why
@@ -29,7 +30,7 @@ requirements.
 Python  warpindex.FlatIndex ─ pybind11 ─┐
 C++     Index / IndexConfig / SearchParams / SearchResult (CUDA-free public headers)
         make_flat_index(device) ──► CpuFlatIndex   (float64 reference, oracle)
-                                └─► GpuFlatIndex   (naive FP32 kernels + CUB Top-K)   [unvalidated]
+                                └─► GpuFlatIndex   (naive FP32 kernels + CUB Top-K)   [validated: V100, H100]
         shared: validation · ID registry · vector store · RAII CUDA buffers/streams/events
 Bench   synthetic workloads · baselines (NumPy, FAISS*) · runner · JSON/CSV schema · HTML report
 Ops     PACE ICE SLURM templates · Nsight Systems/Compute wrappers · GPU/CPU monitors
@@ -48,13 +49,13 @@ Details: [System architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) ·
 | Core API: metrics (L2, IP, cosine), IDs, Top-K, tie-break, padding, validation | ✅ implemented, tested |
 | CPU exact-search reference index | ✅ implemented, tested (incl. ASan/UBSan) |
 | NumPy reference + C++ ↔ NumPy cross-validation | ✅ implemented, tested |
-| CUDA naive distance kernels, RAII device buffers, CUB Top-K, GPU flat index | ⚠️ compiles and links with nvcc in CI; **never executed on a GPU** |
-| CUDA correctness tests (auto-skip without GPU) | ⚠️ compile in CI; not run (no GPU) |
-| Python bindings (pybind11) and `FlatIndex` wrapper | ✅ wheel built and CPU tests passing in CI; CUDA path untested |
+| CUDA naive distance kernels, RAII device buffers, CUB Top-K, GPU flat index | ✅ correctness validated on V100 and H100 (PACE ICE) |
+| CUDA correctness tests (auto-skip without GPU) | ✅ passing on V100 and H100 |
+| Python bindings (pybind11) and `FlatIndex` wrapper | ✅ tested on CPU (CI) and H100 (PACE) |
 | Benchmark runner, workloads, NumPy baseline, schema, HTML report | ✅ plumbing tested; **no experiments run** |
 | FAISS adapters | ⚠️ written, not run (optional dependency) |
 | cuVS, HNSWlib, FAISS IVF adapters | 📋 planned |
-| PACE ICE job templates, profiling wrappers | ⚠️ written, syntax-checked, never submitted |
+| PACE ICE job templates, profiling wrappers | ✅ correctness and benchmark jobs run on ICE; profiling in progress |
 | ANN (IVF/PQ), memory hierarchy, caching, adaptive search, filtering, multi-GPU, serving | 📋 planned (Phases 1–8) |
 
 ## Quick start (CPU)
@@ -153,7 +154,7 @@ Full plan: [docs/research/RESEARCH_PLAN.md](docs/research/RESEARCH_PLAN.md) ·
 ```text
 include/warpindex/   public C++ API (CUDA-free headers)
 src/cpu/             reference distances, CPU flat index
-src/cuda/            kernels, CUB Top-K, GPU flat index, RAII CUDA wrappers   [unvalidated]
+src/cuda/            kernels, CUB Top-K, GPU flat index, RAII CUDA wrappers   [validated: V100, H100]
 src/index/           validation, ID registry, vector store, factory
 src/runtime/         version / capability queries
 src/bindings/        pybind11 module
@@ -168,7 +169,6 @@ datasets/, results/  git-ignored data and outputs (README only)
 
 ## Known limitations (Phase 0)
 
-- The CUDA path compiles but has never run on a GPU. Expect first-run fixes on PACE.
 - The GPU Top-K fully sorts each query's scores (CUB segmented radix sort). It materialises
   a `(tile × n)` score matrix, so large `n` forces small query tiles.
 - The GPU kernels are deliberately naive: uncoalesced database reads, no tiling, FP32 only.

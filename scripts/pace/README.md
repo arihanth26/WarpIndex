@@ -20,6 +20,26 @@ Georgia Tech's PACE ICE cluster. They are **templates**:
 | `run_multi_gpu.slurm` | Phase 0: topology capture plus per-GPU correctness checks only (no multi-GPU retrieval yet) |
 | `run_profiling.slurm` | Nsight Systems + Nsight Compute on the C++ benchmark driver, plus GPU/CPU monitors |
 
+## Verified on PACE ICE (2026-12-12)
+
+| Setting | Value that worked |
+|---|---|
+| Partition | `ice-gpu` (no `-A` needed for the student account used) |
+| GPU `--gres` names | `v100`, `a100`, `a40`, `l40s`, `rtx_6000`, `h100`, `h200` (`mi210` and `r9700` are AMD and not usable) |
+| CUDA module | `cuda/12.6.1` (supports sm_70 to sm_90; avoid `cuda/13.x` for V100) |
+| Python | `python/3.11.9` module (system Python 3.9 lacks `Python.h`); set `WARPINDEX_EXTRA_MODULES=python/3.11.9` and a separate `WARPINDEX_VENV` |
+| Build tool | `pip install ninja` inside the venv |
+| Work location | scratch (`~/scratch` links to `/storage/ice1/...`); home quota is small |
+
+Example that passed on an H100 (run from the repo root in scratch, venv active):
+
+```bash
+R=$HOME/scratch/WarpIndex
+sbatch -p ice-gpu --gres=gpu:h100:1 --cpus-per-task=8 --mem=32G -t 00:45:00 \
+  --export=ALL,WARPINDEX_CUDA_MODULE=cuda/12.6.1,WARPINDEX_EXTRA_MODULES=python/3.11.9,WARPINDEX_VENV=$R/.venv311,WARPINDEX_CUDA_ARCH=90,WARPINDEX_BUILD_DIR=$R/build/cuda-sm90-py,WARPINDEX_SKIP_PIP=1,WARPINDEX_PYTHON=1 \
+  scripts/pace/run_correctness.slurm
+```
+
 ## Things to verify on PACE before the first job
 
 1. Your **charge account** and the **partition / QOS** for GPU jobs (PACE ICE docs, or `sacctmgr show assoc user=$USER`).

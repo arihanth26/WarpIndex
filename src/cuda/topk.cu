@@ -2,8 +2,8 @@
 //
 // Initial GPU Top-K: CUB DeviceSegmentedRadixSort + gather.
 //
-// STATUS: experimentally unvalidated — not yet compiled or executed on GPU
-// hardware. See docs/DEVELOPMENT_STATUS.md.
+// STATUS: correctness-validated on NVIDIA V100 (sm_70) and H100 (sm_90), PACE ICE,
+// 2026-12-12. Performance not yet characterised. See docs/DEVELOPMENT_STATUS.md.
 //
 // Steps for an (nq x n) tile:
 //   1. init_segments_kernel: ranks_in[q*n + r] = r ; offsets[q] = q*n.
