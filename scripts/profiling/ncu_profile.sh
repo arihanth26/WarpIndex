@@ -8,7 +8,7 @@
 # Environment:
 #   WARPINDEX_NCU_KERNELS  regex of kernels to profile
 #                          (default: score/norm kernels and the gather kernel)
-#   WARPINDEX_NCU_COUNT    max kernel launches to profile (default 10)
+#   WARPINDEX_NCU_COUNT    max kernel launches to profile (default 12)
 #   WARPINDEX_PROFILE_OUT  output directory (default results/profiles)
 #
 # Collected sections / metrics (see scripts/profiling/README.md for meaning):
@@ -25,23 +25,22 @@ command -v ncu >/dev/null 2>&1 || { echo "ERROR: ncu not found (load the CUDA / 
 OUT="${WARPINDEX_PROFILE_OUT:-results/profiles}"
 mkdir -p "${OUT}"
 TAG="ncu-$(date -u +%Y%m%dT%H%M%SZ)"
-KERNELS="${WARPINDEX_NCU_KERNELS:-regex:(l2_scores|inner_product_scores|cosine_scores|row_norms|gather_topk|init_segments)_kernel}"
+KERNELS="${WARPINDEX_NCU_KERNELS:-regex:(l2_scores|inner_product_scores|cosine_scores|row_norms|gather_topk|init_segments)_kernel|DeviceSegmentedRadixSortKernel}"
 
+# Results are written as CSV text DURING profiling (--csv --page details
+# --log-file), so no later `ncu --import` is needed. On PACE ICE (2026-12-12) the
+# binary report written on a GPU node could not be imported by any ncu
+# available on the login nodes; the text output avoids that dependency.
 ncu \
   --kernel-name "${KERNELS}" \
-  --launch-count "${WARPINDEX_NCU_COUNT:-10}" \
+  --launch-count "${WARPINDEX_NCU_COUNT:-12}" \
   --section SpeedOfLight --section Occupancy --section LaunchStats \
   --section MemoryWorkloadAnalysis --section SchedulerStats --section WarpStateStats \
-  --section ComputeWorkloadAnalysis --section SourceCounters \
-  --metrics l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum,l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum,smsp__thread_inst_executed_per_inst_executed.ratio,dram__throughput.avg.pct_of_peak_sustained_elapsed,launch__registers_per_thread,sm__warps_active.avg.pct_of_peak_sustained_active \
-  --export "${OUT}/${TAG}" --force-overwrite \
+  --section ComputeWorkloadAnalysis \
+  --metrics l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum,l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum,smsp__thread_inst_executed_per_inst_executed.ratio,dram__throughput.avg.pct_of_peak_sustained_elapsed,launch__registers_per_thread,sm__warps_active.avg.pct_of_peak_sustained_active,l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum,l1tex__t_requests_pipe_lsu_mem_global_op_ld.sum,dram__bytes_read.sum \
+  --csv --page details \
+  --log-file "${OUT}/${TAG}.csv" \
   "$@"
 
-# Newer Nsight Compute versions write a compressed .ncu-repz; older ones .ncu-rep.
-REP=""
-for ext in ncu-rep ncu-repz; do
-  [[ -f "${OUT}/${TAG}.${ext}" ]] && REP="${OUT}/${TAG}.${ext}"
-done
-[[ -n "${REP}" ]] || { echo "ERROR: no Nsight Compute report written to ${OUT}/${TAG}.*" >&2; exit 1; }
-ncu --import "${REP}" --page raw --csv > "${OUT}/${TAG}.csv"
-echo "Nsight Compute report: ${REP}"
+echo "ncu version: $(ncu --version | tail -1)" > "${OUT}/${TAG}.version.txt"
+echo "Nsight Compute results (CSV): ${OUT}/${TAG}.csv"
