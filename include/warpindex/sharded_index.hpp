@@ -65,6 +65,40 @@ class ShardedFlatIndex final : public Index {
 
 /// Parses "cpu", "cuda:0" or a comma-separated list such as
 /// "cuda:0,cuda:1,cuda:2". Throws InvalidArgument.
+/// Phase 7 replication: every device holds a full copy; a search splits the
+/// query batch into contiguous parts, one per replica, searched in parallel.
+/// Throughput scales with replicas; capacity does not (see sharding for that).
+class ReplicatedFlatIndex final : public Index {
+ public:
+  ReplicatedFlatIndex(const IndexConfig& config, const std::vector<Device>& devices);
+  ~ReplicatedFlatIndex() override;
+
+  std::size_t dimension() const noexcept override { return config_.dimension; }
+  Metric metric() const noexcept override { return config_.metric; }
+  Device device() const noexcept override { return devices_.front(); }
+  std::size_t size() const noexcept override { return replicas_.front()->size(); }
+  void add(MatrixView vectors) override;
+  void add_with_ids(MatrixView vectors, IdView ids) override;
+  SearchResult search(MatrixView queries, const SearchParams& params) const override;
+  void reset() override;
+  IndexStats stats() const override;
+  void set_labels(IdView ids, const std::int32_t* labels) override;
+  std::size_t remove_ids(IdView ids) override;
+  void export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,
+                   std::vector<std::int32_t>& labels) const override;
+  std::size_t num_replicas() const noexcept { return replicas_.size(); }
+
+ private:
+  template <typename F>
+  void for_each_replica(F&& f);
+  IndexConfig config_;
+  std::vector<Device> devices_;
+  std::vector<std::unique_ptr<Index>> replicas_;
+  idx_t next_auto_ = 0;
+};
+
+std::unique_ptr<Index> make_replicated_flat_index(const IndexConfig& config, std::string_view device_list);
+
 std::vector<Device> parse_device_list(std::string_view text);
 
 /// A flat index for one device, or a ShardedFlatIndex for several

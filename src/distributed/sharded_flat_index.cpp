@@ -242,4 +242,147 @@ std::vector<std::size_t> ShardedFlatIndex::shard_sizes() const {
   return out;
 }
 
+// ---------------------------------------------------------------- replication
+
+ReplicatedFlatIndex::ReplicatedFlatIndex(const IndexConfig& config, const std::vector<Device>& devices)
+    : config_(config), devices_(devices) {
+  if (devices_.empty()) throw InvalidArgument("ReplicatedFlatIndex needs at least one device");
+  for (const Device& dev : devices_) {
+    IndexConfig c = config_;
+    c.device = dev;
+    replicas_.push_back(make_flat_index(c));
+  }
+}
+
+ReplicatedFlatIndex::~ReplicatedFlatIndex() = default;
+
+template <typename F>
+void ReplicatedFlatIndex::for_each_replica(F&& f) {
+  // Replica 0 first: it validates the input, so a bad call changes nothing.
+  f(*replicas_.front());
+  std::vector<std::exception_ptr> errors(replicas_.size());
+  std::vector<std::thread> workers;
+  for (std::size_t r = 1; r < replicas_.size(); ++r) {
+    workers.emplace_back([&, r] {
+      try {
+        f(*replicas_[r]);
+      } catch (...) {
+        errors[r] = std::current_exception();
+      }
+    });
+  }
+  for (auto& w : workers) w.join();
+  for (const auto& e : errors) {
+    if (e) std::rethrow_exception(e);
+  }
+}
+
+void ReplicatedFlatIndex::add(MatrixView vectors) {
+  detail::validate_matrix(vectors, dimension(), "vectors");
+  // Explicit IDs keep every replica identical.
+  std::vector<idx_t> ids(vectors.rows);
+  const idx_t start = next_auto_;
+  for (std::size_t i = 0; i < vectors.rows; ++i) ids[i] = start + static_cast<idx_t>(i);
+  add_with_ids(vectors, IdView{ids.data(), ids.size()});
+}
+
+void ReplicatedFlatIndex::add_with_ids(MatrixView vectors, IdView ids) {
+  for_each_replica([&](Index& r) { r.add_with_ids(vectors, ids); });
+  for (std::size_t i = 0; i < ids.size; ++i) next_auto_ = std::max(next_auto_, ids.data[i] + 1);
+}
+
+SearchResult ReplicatedFlatIndex::search(MatrixView queries, const SearchParams& params) const {
+  detail::validate_k(params.k);
+  detail::validate_matrix(queries, dimension(), "queries");
+  const std::size_t nq = queries.rows, k = static_cast<std::size_t>(params.k), R = replicas_.size();
+  SearchResult out;
+  out.num_queries = nq;
+  out.k = k;
+  out.scores.assign(nq * k, worst_score(metric()));
+  out.ids.assign(nq * k, kInvalidId);
+  if (nq == 0) return out;
+  const std::size_t per = (nq + R - 1) / R;
+  std::vector<SearchResult> parts(R);
+  std::vector<std::exception_ptr> errors(R);
+  std::vector<std::thread> workers;
+  for (std::size_t r = 0; r < R; ++r) {
+    const std::size_t q0 = r * per;
+    if (q0 >= nq) break;
+    const std::size_t cnt = std::min(per, nq - q0);
+    workers.emplace_back([&, r, q0, cnt] {
+      try {
+        parts[r] = replicas_[r]->search(MatrixView{queries.row(q0), cnt, queries.cols}, params);
+      } catch (...) {
+        errors[r] = std::current_exception();
+      }
+    });
+  }
+  for (auto& w : workers) w.join();
+  for (const auto& e : errors) {
+    if (e) std::rethrow_exception(e);
+  }
+  if (params.collect_timings) out.timings = SearchTimings{0.0, 0.0, 0.0, 0.0, 0};
+  for (std::size_t r = 0; r < R; ++r) {
+    const std::size_t q0 = r * per;
+    if (q0 >= nq) break;
+    std::copy(parts[r].scores.begin(), parts[r].scores.end(),
+              out.scores.begin() + static_cast<std::ptrdiff_t>(q0 * k));
+    std::copy(parts[r].ids.begin(), parts[r].ids.end(),
+              out.ids.begin() + static_cast<std::ptrdiff_t>(q0 * k));
+    if (params.collect_timings) {
+      out.timings.h2d_ms = std::max(out.timings.h2d_ms, parts[r].timings.h2d_ms);
+      out.timings.distance_ms = std::max(out.timings.distance_ms, parts[r].timings.distance_ms);
+      out.timings.topk_ms = std::max(out.timings.topk_ms, parts[r].timings.topk_ms);
+      out.timings.d2h_ms = std::max(out.timings.d2h_ms, parts[r].timings.d2h_ms);
+      out.timings.num_tiles = std::max(out.timings.num_tiles, parts[r].timings.num_tiles);
+    }
+  }
+  return out;
+}
+
+void ReplicatedFlatIndex::reset() {
+  for (auto& r : replicas_) r->reset();
+  next_auto_ = 0;
+}
+
+IndexStats ReplicatedFlatIndex::stats() const {
+  IndexStats st;
+  st.ntotal = size();
+  st.dimension = dimension();
+  st.metric = metric();
+  st.device = device();
+  for (const auto& r : replicas_) {
+    const IndexStats p = r->stats();
+    st.host_bytes += p.host_bytes;
+    st.device_bytes += p.device_bytes;
+  }
+  return st;
+}
+
+void ReplicatedFlatIndex::set_labels(IdView ids, const std::int32_t* labels) {
+  for_each_replica([&](Index& r) { r.set_labels(ids, labels); });
+}
+
+std::size_t ReplicatedFlatIndex::remove_ids(IdView ids) {
+  std::size_t n = 0;
+  bool first = true;
+  for_each_replica([&](Index& r) {
+    const std::size_t m = r.remove_ids(ids);
+    if (first) {
+      n = m;
+      first = false;
+    }
+  });
+  return n;
+}
+
+void ReplicatedFlatIndex::export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,
+                                      std::vector<std::int32_t>& labels) const {
+  replicas_.front()->export_rows(vectors, ids, labels);
+}
+
+std::unique_ptr<Index> make_replicated_flat_index(const IndexConfig& config, std::string_view device_list) {
+  return std::make_unique<ReplicatedFlatIndex>(config, parse_device_list(device_list));
+}
+
 }  // namespace warpindex

@@ -184,6 +184,21 @@ WI_TEST(save_load_round_trips) {
   std::remove(path.c_str());
 }
 
+WI_TEST(replicated_equals_single) {
+  Data D;
+  auto single = make_flat_index(cfg(D.d, Metric::kL2));
+  auto rep = make_replicated_flat_index(cfg(D.d, Metric::kL2), "cpu,cpu,cpu");
+  for (Index* ix : {single.get(), rep.get()}) {
+    ix->add(wi::view(D.x, D.d));
+    std::vector<idx_t> ids{5, 6, 7};
+    ix->remove_ids(IdView{ids.data(), 3});
+  }
+  WI_CHECK_EQ(rep->size(), single->size());
+  const auto big_q = wi::random_matrix(31, D.d, 9);  // uneven split over 3 replicas
+  expect_same(rep->search(wi::view(big_q, D.d), wi::sp(12)),
+              single->search(wi::view(big_q, D.d), wi::sp(12)));
+}
+
 int main(int argc, char** argv) {
   return wi::run_all(argc, argv);
 }

@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: MIT
-"""WarpIndex: a GPU-native vector search engine (Phase 0 foundation).
+"""WarpIndex: a GPU-native vector search engine.
 
 Public API
 ----------
 ``FlatIndex``            exact index on ``device="cpu"`` or ``"cuda:<N>"``
 ``IVFFlatIndex``         approximate IVF-Flat index (CPU reference or CUDA)
+``IVFPQIndex``           compressed IVF-PQ index (CPU reference or CUDA)
+``StreamingFlatIndex``   out-of-core exact index (CUDA; RAM or file tier)
+``load(path, device)``   load a saved index
 ``reference``            independent NumPy oracle (always available)
 ``native_available()``   whether the compiled extension is importable
 ``built_with_cuda()``    whether the extension was compiled with CUDA
@@ -23,14 +26,21 @@ if _ext_dir and _os.path.isdir(_ext_dir):
     __path__.insert(0, _ext_dir)  # type: ignore[name-defined]
 
 from . import _native, reference  # noqa: E402
-from ._flat import FlatIndex  # noqa: E402
-from ._ivf import IVFFlatIndex  # noqa: E402
+from ._flat import ALL_LABELS, FlatIndex, labels_to_mask  # noqa: E402
+from ._ivf import IVFFlatIndex, IVFPQIndex  # noqa: E402
+from ._streaming import StreamingFlatIndex, load, measure_h2d_bandwidth  # noqa: E402
 
 __version__ = "0.1.0"
 
 __all__ = [
     "FlatIndex",
     "IVFFlatIndex",
+    "IVFPQIndex",
+    "StreamingFlatIndex",
+    "load",
+    "labels_to_mask",
+    "ALL_LABELS",
+    "measure_h2d_bandwidth",
     "reference",
     "native_available",
     "built_with_cuda",

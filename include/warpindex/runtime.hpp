@@ -3,6 +3,7 @@
 // Build and runtime capability queries.
 #pragma once
 
+#include <cstddef>
 #include <string>
 
 namespace warpindex {
@@ -22,5 +23,10 @@ int cuda_device_count() noexcept;
 /// Human-readable reason why CUDA execution is unavailable, or an empty
 /// string if at least one device is usable.
 std::string cuda_unavailable_reason();
+
+/// Phase 3/4 cost models: measured host -> device copy bandwidth in GB/s
+/// (1e9 bytes/s), median of `reps` copies of `bytes` from pinned or pageable
+/// host memory to `device`. Throws NotSupported without CUDA.
+double measure_h2d_bandwidth_gbps(std::size_t bytes, int device, bool pinned, int reps = 5);
 
 }  // namespace warpindex

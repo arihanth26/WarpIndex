@@ -1,71 +1,48 @@
 # SPDX-License-Identifier: MIT
-"""Pythonic wrapper around the native flat index."""
+"""Pythonic wrappers around the native indexes (shared base + FlatIndex)."""
 
 from __future__ import annotations
 
-from typing import Optional, Tuple
+from typing import Iterable, Optional, Tuple
 
 import numpy as np
 
 from . import _native
 
+ALL_LABELS = (1 << 64) - 1
 
-class FlatIndex:
-    """Exact (brute-force) vector index.
 
-    Parameters
-    ----------
-    dimension:
-        Embedding dimension (>= 1).
-    metric:
-        ``"l2"`` (squared Euclidean, smaller is better), ``"inner_product"`` /
-        ``"ip"`` or ``"cosine"`` (larger is better).
-    device:
-        ``"cpu"``, ``"cuda:<N>"``, or a comma-separated list such as
-        ``"cuda:0,cuda:1"`` to shard the vectors across devices (exact: results
-        equal a single-device index). CUDA requires a CUDA-enabled build.
-    max_workspace_bytes:
-        CUDA only: bound on temporary device memory per search call.
-    cuda_block_size:
-        CUDA only: threads per block for the naive distance kernels.
-    distance_kernel:
-        CUDA only: ``"tiled"`` (default, Phase 1 shared-memory kernel) or
-        ``"naive"`` (Phase 0 reference kernel). Both give bit-identical scores.
-    topk:
-        CUDA only: ``"auto"`` (default: fused scoring + selection for k <= 64,
-        bitonic chunk select for k <= 512, else full sort), ``"fused"``,
-        ``"bitonic"`` or ``"sort"`` (Phase 0 CUB sort). Identical results.
+def labels_to_mask(labels: Iterable[int]) -> int:
+    """Bit mask for ``search(..., labels=...)``: labels must be in [0, 63]."""
+    mask = 0
+    for label in labels:
+        label = int(label)
+        if not 0 <= label <= 63:
+            raise ValueError(f"label {label} outside [0, 63]")
+        mask |= 1 << label
+    return mask
 
-    Examples
-    --------
-    >>> import numpy as np, warpindex
-    >>> index = warpindex.FlatIndex(dimension=128, metric="l2", device="cpu")
-    >>> index.add(np.random.rand(10000, 128).astype(np.float32))
-    >>> distances, ids = index.search(np.random.rand(32, 128).astype(np.float32), k=10)
-    """
 
-    def __init__(
-        self,
-        dimension: int,
-        metric: str = "l2",
-        device: str = "cpu",
-        *,
-        max_workspace_bytes: int = 512 << 20,
-        cuda_block_size: int = 256,
-        distance_kernel: str = "tiled",
-        topk: str = "auto",
-    ) -> None:
-        native = _native.require()
-        if isinstance(dimension, bool) or not isinstance(dimension, (int, np.integer)):
-            raise TypeError("dimension must be an int")
-        if dimension < 1:
-            raise ValueError(f"dimension must be >= 1 (got {dimension})")
-        self._index = native.NativeFlatIndex(
-            int(dimension), str(metric), str(device), int(max_workspace_bytes), int(cuda_block_size),
-            str(distance_kernel),
-            str(topk),
-        )
-        self.last_timings: Optional[dict] = None
+def _check_int(name: str, v, minimum: int) -> int:
+    if isinstance(v, bool) or not isinstance(v, (int, np.integer)):
+        raise TypeError(f"{name} must be an int")
+    if v < minimum:
+        raise ValueError(f"{name} must be >= {minimum} (got {v})")
+    return int(v)
+
+
+class _IndexBase:
+    """Behaviour shared by every index wrapper (wraps ``self._index``)."""
+
+    _index = None
+    last_timings: Optional[dict] = None
+
+    @classmethod
+    def _wrap(cls, native):
+        obj = cls.__new__(cls)
+        obj._index = native
+        obj.last_timings = None
+        return obj
 
     # ------------------------------------------------------------------ info
     @property
@@ -82,59 +59,89 @@ class FlatIndex:
 
     @property
     def ntotal(self) -> int:
+        """Number of live (non-deleted) vectors."""
         return self._index.ntotal
 
     def __len__(self) -> int:
         return self._index.ntotal
 
     def __repr__(self) -> str:
-        return (
-            f"FlatIndex(dimension={self.dimension}, metric={self.metric!r}, "
-            f"device={self.device!r}, ntotal={self.ntotal})"
-        )
+        return (f"{type(self).__name__}(dimension={self.dimension}, metric={self.metric!r}, "
+                f"device={self.device!r}, ntotal={self.ntotal})")
 
     def stats(self) -> dict:
         return self._index.stats()
 
     # --------------------------------------------------------------- mutation
-    def add(self, vectors, ids=None) -> None:
-        """Add an ``(n, dimension)`` array. ``ids`` (optional) must be unique,
-        non-negative integers; otherwise IDs are assigned consecutively."""
+    def add(self, vectors, ids=None, labels=None) -> None:
+        """Add an ``(n, dimension)`` array. ``ids`` (optional): unique,
+        non-negative integers (otherwise consecutive IDs are assigned).
+        ``labels`` (optional): per-vector labels in [0, 63] for filtering."""
         x = self._as_matrix(vectors, "vectors")
         if ids is None:
+            if labels is not None:
+                raise ValueError("labels need explicit ids")
             self._index.add(x)
-        else:
-            ids = np.asarray(ids)
-            if ids.ndim != 1:
-                raise ValueError("ids must be a 1-D array")
-            if ids.size and not np.issubdtype(ids.dtype, np.integer):
-                raise ValueError("ids must be integers")
-            self._index.add_with_ids(x, np.ascontiguousarray(ids, dtype=np.int64))
+            return
+        ids = self._as_ids(ids)
+        self._index.add_with_ids(x, ids)
+        if labels is not None:
+            self.set_labels(ids, labels)
+
+    def set_labels(self, ids, labels) -> None:
+        """Assign labels (0..63) to existing IDs (Phase 6 filtering)."""
+        ids = self._as_ids(ids)
+        labels = np.ascontiguousarray(np.asarray(labels), dtype=np.int32).reshape(-1)
+        if labels.shape[0] != ids.shape[0]:
+            raise ValueError("ids and labels must have the same length")
+        self._index.set_labels(ids, labels)
+
+    def remove(self, ids) -> int:
+        """Delete IDs (unknown IDs are ignored). Returns the number deleted."""
+        return int(self._index.remove_ids(self._as_ids(ids)))
+
+    def export(self) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Live ``(vectors, ids, labels)`` in insertion order."""
+        return self._index.export_rows()
+
+    def save(self, path: str) -> None:
+        """Write the index to ``path`` (load with ``warpindex.load``)."""
+        self._index.save(str(path))
 
     def reset(self) -> None:
         self._index.reset()
 
     # ----------------------------------------------------------------- search
-    def search(
-        self, queries, k: int, *, collect_timings: bool = False, nprobe: Optional[int] = None
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    def search(self, queries, k: int, *, collect_timings: bool = False, nprobe: Optional[int] = None,
+               labels: Optional[Iterable[int]] = None, label_mask: Optional[int] = None,
+               adaptive_ratio: float = 0.0, rerank: int = 0) -> Tuple[np.ndarray, np.ndarray]:
         """Return ``(scores, ids)`` of shape ``(nq, k)``.
 
-        A 1-D ``queries`` array is treated as a single query. Scores are float32
-        squared distances (L2) or similarities (IP / cosine), best first; ties
-        are broken by ascending ID; missing neighbours are padded with
-        ``(+inf | -inf, -1)``. With ``collect_timings=True`` (CUDA only) the
-        per-phase CUDA-event timings are stored in ``self.last_timings``.
+        A 1-D ``queries`` array is a single query. Scores are float32 squared
+        distances (L2) or similarities (IP / cosine), best first; ties by
+        ascending ID; missing neighbours are padded with ``(+inf | -inf, -1)``.
+
+        ``labels`` / ``label_mask`` restrict results to vectors with those
+        labels. IVF indexes also accept ``nprobe`` and ``adaptive_ratio``;
+        IVF-PQ accepts ``rerank``. ``collect_timings=True`` (CUDA) stores
+        CUDA-event phase timings in ``self.last_timings``.
         """
-        if isinstance(k, bool) or not isinstance(k, (int, np.integer)):
-            raise TypeError("k must be an int")
+        k = _check_int("k", k, 1)
         q = np.asarray(queries)
         if q.ndim == 1:
             q = q.reshape(1, -1)
         q = self._as_matrix(q, "queries")
-        if nprobe is not None and (isinstance(nprobe, bool) or not isinstance(nprobe, (int, np.integer)) or nprobe < 1):
-            raise ValueError("nprobe must be a positive int")
-        scores, ids, timings = self._index.search(q, int(k), bool(collect_timings), int(nprobe or 0))
+        if nprobe is not None:
+            nprobe = _check_int("nprobe", nprobe, 1)
+        if labels is not None and label_mask is not None:
+            raise ValueError("pass labels or label_mask, not both")
+        mask = ALL_LABELS if labels is None and label_mask is None else (
+            labels_to_mask(labels) if labels is not None else int(label_mask))
+        if not 0 <= mask <= ALL_LABELS:
+            raise ValueError("label_mask must fit in 64 bits")
+        rerank = _check_int("rerank", rerank, 0)
+        scores, ids, timings = self._index.search(q, k, bool(collect_timings), int(nprobe or 0), mask,
+                                                  float(adaptive_ratio), rerank)
         self.last_timings = timings if collect_timings else None
         return scores, ids
 
@@ -144,8 +151,52 @@ class FlatIndex:
         if a.ndim != 2:
             raise ValueError(f"{name} must be a 2-D array of shape (n, {self.dimension})")
         if a.shape[1] != self.dimension:
-            raise ValueError(
-                f"{name}: dimension mismatch (got {a.shape[1]}, index dimension is {self.dimension})"
-            )
-        # Copies only if the input is not already C-contiguous float32.
+            raise ValueError(f"{name}: dimension mismatch (got {a.shape[1]}, index dimension is {self.dimension})")
         return np.ascontiguousarray(a, dtype=np.float32)
+
+    @staticmethod
+    def _as_ids(ids) -> np.ndarray:
+        ids = np.asarray(ids)
+        if ids.ndim != 1:
+            raise ValueError("ids must be a 1-D array")
+        if ids.size and not np.issubdtype(ids.dtype, np.integer):
+            raise ValueError("ids must be integers")
+        return np.ascontiguousarray(ids, dtype=np.int64)
+
+
+class FlatIndex(_IndexBase):
+    """Exact (brute-force) vector index.
+
+    Parameters
+    ----------
+    dimension:
+        Embedding dimension (>= 1).
+    metric:
+        ``"l2"`` (squared Euclidean, smaller is better), ``"inner_product"`` /
+        ``"ip"`` or ``"cosine"`` (larger is better).
+    device:
+        ``"cpu"``, ``"cuda:<N>"``, or a comma-separated list such as
+        ``"cuda:0,cuda:1"`` for several devices (see ``mode``).
+    mode:
+        With several devices: ``"shard"`` (default; vectors split across
+        devices, exact merge) or ``"replicate"`` (full copy per device, query
+        batches split across them).
+    max_workspace_bytes, cuda_block_size, distance_kernel, topk:
+        CUDA tuning (see the README); results are identical for every choice.
+
+    Examples
+    --------
+    >>> import numpy as np, warpindex
+    >>> index = warpindex.FlatIndex(dimension=128, metric="l2", device="cpu")
+    >>> index.add(np.random.rand(10000, 128).astype(np.float32))
+    >>> distances, ids = index.search(np.random.rand(32, 128).astype(np.float32), k=10)
+    """
+
+    def __init__(self, dimension: int, metric: str = "l2", device: str = "cpu", *,
+                 max_workspace_bytes: int = 512 << 20, cuda_block_size: int = 256,
+                 distance_kernel: str = "tiled", topk: str = "auto", mode: str = "shard") -> None:
+        native = _native.require()
+        dimension = _check_int("dimension", dimension, 1)
+        self._index = native.NativeFlatIndex(dimension, str(metric), str(device), int(max_workspace_bytes),
+                                             int(cuda_block_size), str(distance_kernel), str(topk), str(mode))
+        self.last_timings = None

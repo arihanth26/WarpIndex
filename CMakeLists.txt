@@ -105,7 +105,10 @@ if(WARPINDEX_ENABLE_CUDA)
     src/cuda/fused_topk.cu
     src/cuda/gpu_ivf_flat_index.cu
     src/cuda/gpu_ivf_pq_index.cu
-    src/cuda/gpu_flat_index.cu)
+    src/cuda/gpu_flat_index.cu
+    src/cuda/streaming_flat_index.cu)
+else()
+  list(APPEND WARPINDEX_CORE_SOURCES src/index/streaming_stub.cpp)
 endif()
 
 add_library(warpindex_core STATIC ${WARPINDEX_CORE_SOURCES})

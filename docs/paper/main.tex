@@ -1,0 +1,97 @@
+% SPDX-License-Identifier: MIT
+% WarpIndex manuscript skeleton (Phase 10).
+% Rule: no performance number is typed into this file. Every number comes from
+% generated/ (built by scripts/paper/make_figures.py from measured results) or
+% is added by hand only after checking it against those files.
+\documentclass[10pt,conference]{IEEEtran}
+\usepackage{graphicx,booktabs,amsmath,url}
+\newcommand{\results}[1]{\textbf{[RESULT: #1]}}  % placeholder: fill from generated/
+\newcommand{\IfGen}[2]{\IfFileExists{generated/#1}{#2}{\fbox{generated/#1 not built yet}}}
+
+\title{WarpIndex: A GPU-Native Vector Search Engine with Hierarchical Memory, Adaptive Probing and Filtering}
+\author{\IEEEauthorblockN{Author names}\IEEEauthorblockA{Affiliation}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Vector similarity search underpins retrieval-augmented generation and recommendation. GPU search engines are fast
+when the index fits in device memory and the workload is uniform; production workloads are neither. We present
+WarpIndex, an open-source GPU vector search engine that combines (i) fused distance and top-$k$ kernels for exact
+search, (ii) IVF-Flat and IVF-PQ approximate indexes with FP16 storage and exact re-ranking, (iii) out-of-core search
+that streams vectors from host memory or NVMe with copy/compute overlap, (iv) cost-aware GPU caching of inverted
+lists, (v) query-adaptive probing, (vi) label filtering and deletion, and (vii) multi-GPU sharding and replication.
+\results{headline speed-ups and recall, from generated/tab\_ivf.tex and tab\_flat.tex}
+\end{abstract}
+
+\section{Introduction}
+Motivation: embeddings at scale; GPU memory is the binding constraint; workloads are skewed and filtered.
+Contributions:
+\begin{itemize}
+\item A fused scoring and selection kernel that removes the $O(n_q n)$ score matrix of exact GPU search
+      (Section~\ref{sec:kernels}).
+\item A memory hierarchy (GPU, pinned host RAM, NVMe) for exact and IVF search, with a trace-driven study of which
+      inverted lists to keep on the GPU (Sections~\ref{sec:memory},~\ref{sec:cache}).
+\item Query-adaptive probing and label-filtered search integrated into the GPU scan (Section~\ref{sec:adaptive}).
+\item An evaluation on SIFT1M, GloVe-100 and GIST1M against FAISS (Section~\ref{sec:eval}).
+\end{itemize}
+
+\section{Background}
+Exact $k$-NN; IVF~\cite{jegou2011pq}; product quantization and asymmetric distance computation~\cite{jegou2011pq};
+GPU $k$-selection~\cite{johnson2019faiss}; graph indexes~\cite{malkov2020hnsw,ootomo2024cagra}.
+
+\section{Design}
+\subsection{Exact search kernels}\label{sec:kernels}
+Tiled, coalesced scoring (32 queries $\times$ 64 vectors $\times$ 32 dimensions in shared memory, $4\times2$ register
+tiles); multi-pass bitonic chunk selection; fused scoring with per-block candidate lists. Results are bit-identical
+across kernels and to a CPU oracle (ties by ascending ID).
+\subsection{Approximate indexes}
+IVF-Flat (FP32 or FP16 list storage) and IVF-PQ ($m$ one-byte sub-quantizers, lookup tables in shared memory,
+cosine ranked through L2 ADC on unit vectors, optional exact re-ranking).
+\subsection{Hierarchical memory}\label{sec:memory}
+Chunked streaming from pinned RAM or a file through two device buffers on two streams; exact host merge.
+\subsection{List caching}\label{sec:cache}
+Policies LRU, LFU, static, GreedyDual-Size-Frequency~\cite{cao1997gds,cherkasova1998gdsf} and Belady's
+reference~\cite{belady1966}; prefetching of the next-ranked lists.
+\subsection{Adaptive probing and filtering}\label{sec:adaptive}
+Per-query probe counts from the centroid-score gap~\cite{li2020adaptive}; 64-label masks and tombstones evaluated
+inside the scan.
+\subsection{Multi-GPU}
+Sharding (capacity) with exact merge; replication (throughput).
+
+\section{Implementation}
+C++17/CUDA, pybind11, a REST service and a RAG example. Correctness: CPU and NumPy oracles, sanitizer builds,
+GPU tests on V100, A100, L40S and H100.
+
+\section{Evaluation}\label{sec:eval}
+Setup: PACE ICE GPUs; datasets from ANN-Benchmarks~\cite{aumuller2020annbench}; FAISS~\cite{johnson2019faiss} at equal
+$n_{\text{list}}$, $m$ and $n_{\text{probe}}$.
+\subsection{Exact search}
+\IfGen{tab_flat.tex}{\begin{table}[t]\centering\caption{Exact search (measured)}\input{generated/tab_flat.tex}\end{table}}
+\subsection{Approximate search}
+\IfGen{tab_ivf.tex}{\begin{table}[t]\centering\caption{Best QPS at a recall target (measured)}\resizebox{\columnwidth}{!}{\input{generated/tab_ivf.tex}}\end{table}}
+\IfGen{fig_pareto_sift-128-euclidean.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_pareto_sift-128-euclidean.pdf}\caption{Recall--QPS on SIFT1M}\end{figure}}
+\subsection{Out-of-core search}
+\IfGen{fig_streaming.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_streaming.pdf}\caption{QPS vs.\ index size per memory tier}\end{figure}}
+\subsection{Caching}
+\IfGen{fig_cache.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_cache.pdf}\caption{Hit rate vs.\ GPU cache capacity}\end{figure}}
+\subsection{Adaptive probing and filtering}
+\IfGen{fig_adaptive.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_adaptive.pdf}\caption{Adaptive vs.\ fixed probing}\end{figure}}
+\IfGen{fig_filter.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_filter.pdf}\caption{Filtered search vs.\ selectivity}\end{figure}}
+\subsection{Multi-GPU}
+\IfGen{fig_scaling.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_scaling.pdf}\caption{Sharding and replication}\end{figure}}
+\subsection{Threats to validity}
+Synthetic workloads for caching; trace-driven (modelled) transfer costs; shared cluster nodes; FAISS versions.
+
+\section{Related work}
+GPU ANN: FAISS~\cite{johnson2019faiss}, SONG~\cite{zhao2020song}, GGNN~\cite{groh2022ggnn}, CAGRA~\cite{ootomo2024cagra}.
+Disk-based: DiskANN~\cite{subramanya2019diskann}, SPANN~\cite{chen2021spann}. Quantization: PQ~\cite{jegou2011pq},
+ScaNN~\cite{guo2020scann}. Filtering: Filtered-DiskANN~\cite{gollapudi2023filtered}. Systems: Milvus~\cite{wang2021milvus}.
+RAG~\cite{lewis2020rag}.
+
+\section{Conclusion}
+\results{summary of measured findings}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+\end{document}

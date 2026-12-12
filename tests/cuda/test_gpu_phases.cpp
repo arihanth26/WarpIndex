@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: MIT
+//
+// GPU checks for Phases 1-8 features against the CPU references:
+//   filters/deletes (flat, IVF-Flat, IVF-PQ, streaming), adaptive probing,
+//   FP16 IVF storage, IVF-PQ recall, streaming == resident (RAM and file
+//   tiers), replication, persistence onto the GPU, bandwidth probe.
+// Skipped (exit 77) without a GPU.
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+#include "test_framework.hpp"
+#include "test_util_ext.hpp"
+#include "warpindex/streaming_index.hpp"
+
+using namespace warpindex;
+
+namespace {
+void require_gpu() {
+  if (cuda_device_count() == 0) WI_SKIP(cuda_unavailable_reason());
+}
+IndexConfig cfg(std::size_t d, Metric m, Device dev) {
+  IndexConfig c;
+  c.dimension = d;
+  c.metric = m;
+  c.device = dev;
+  return c;
+}
+double tol(Metric m, std::size_t d) {
+  const double u = std::ldexp(1.0, -24);
+  const double s = m == Metric::kL2 ? 4.0 * d : (m == Metric::kInnerProduct ? double(d) : 2.0);
+  return 2.0 * (d + 2) * u * s + 1e-6;
+}
+// GPU result vs CPU oracle: scores within tolerance, IDs equal except near-ties.
+void expect_close(const SearchResult& gpu, const SearchResult& cpu, Metric m, std::size_t d,
+                  const char* what) {
+  WI_CHECK_EQ(gpu.ids.size(), cpu.ids.size());
+  std::size_t same = 0;
+  for (std::size_t i = 0; i < cpu.ids.size(); ++i) {
+    if (cpu.ids[i] == kInvalidId || gpu.ids[i] == kInvalidId) {
+      if (cpu.ids[i] != gpu.ids[i]) WI_FAIL(what << ": padding differs at slot " << i);
+      ++same;
+      continue;
+    }
+    if (std::fabs(double(gpu.scores[i]) - cpu.scores[i]) > tol(m, d)) {
+      WI_FAIL(what << ": slot " << i << " gpu " << gpu.scores[i] << " cpu " << cpu.scores[i]);
+    }
+    same += gpu.ids[i] == cpu.ids[i];
+  }
+  WI_CHECK(same * 100 >= cpu.ids.size() * 99);
+}
+struct Data {
+  std::size_t n = 20000, d = 48;
+  std::vector<float> x = wi::random_matrix(20000, 48, 11), q = wi::random_matrix(17, 48, 12);
+  std::vector<idx_t> ids;
+  std::vector<std::int32_t> labels;
+  Data() {
+    for (std::size_t i = 0; i < n; ++i) {
+      ids.push_back(static_cast<idx_t>(7 * i + 3));
+      labels.push_back(static_cast<std::int32_t>(i % 5));
+    }
+  }
+  void fill(Index& ix) const {
+    ix.add_with_ids(wi::view(x, d), IdView{ids.data(), n});
+    ix.set_labels(IdView{ids.data(), n}, labels.data());
+    std::vector<idx_t> del(ids.begin() + 1000, ids.begin() + 1500);
+    ix.remove_ids(IdView{del.data(), del.size()});
+  }
+};
+}  // namespace
+
+WI_TEST(gpu_flat_filters_and_deletes) {
+  require_gpu();
+  Data D;
+  for (Metric m : {Metric::kL2, Metric::kInnerProduct, Metric::kCosine}) {
+    auto cpu = make_flat_index(cfg(D.d, m, Device::cpu()));
+    D.fill(*cpu);
+    for (const char* topk : {"auto", "sort"}) {
+      IndexConfig c = cfg(D.d, m, Device::cuda(0));
+      c.topk_algorithm = parse_topk_algorithm(topk);
+      auto gpu = make_flat_index(c);
+      D.fill(*gpu);
+      WI_CHECK_EQ(gpu->size(), cpu->size());
+      for (std::uint64_t mask : {kAllLabels, std::uint64_t{0b10}, std::uint64_t{0b10101}}) {
+        for (std::int64_t k : {1, 10, 100}) {
+          expect_close(gpu->search(wi::view(D.q, D.d), wi::sp(k, 0, mask)),
+                       cpu->search(wi::view(D.q, D.d), wi::sp(k, 0, mask)), m, D.d, "flat filter");
+        }
+      }
+    }
+  }
+}
+
+WI_TEST(gpu_ivf_filters_adaptive_fp16) {
+  require_gpu();
+  Data D;
+  for (Metric m : {Metric::kL2, Metric::kCosine}) {
+    IvfConfig v;
+    v.nlist = 40;
+    v.nprobe = 40;
+    v.kmeans_iters = 5;
+    auto gpu = make_ivf_flat_index(cfg(D.d, m, Device::cuda(0)), v);
+    gpu->train(wi::view(D.x, D.d));
+    D.fill(*gpu);
+    auto exact = make_flat_index(cfg(D.d, m, Device::cpu()));
+    D.fill(*exact);
+    // Full probe + filter == exact filtered search.
+    expect_close(gpu->search(wi::view(D.q, D.d), wi::sp(20, 40, 0b110)),
+                 exact->search(wi::view(D.q, D.d), wi::sp(20, 0, 0b110)), m, D.d, "ivf filter");
+    // Adaptive with a huge ratio == fixed nprobe; small ratio probes fewer lists.
+    SearchParams a = wi::sp(10, 8);
+    a.adaptive_ratio = 1e9;
+    const auto fixed = gpu->search(wi::view(D.q, D.d), wi::sp(10, 8));
+    const auto big = gpu->search(wi::view(D.q, D.d), a);
+    WI_CHECK(fixed.ids == big.ids);
+    a.adaptive_ratio = 0.01;
+    const double r_small = wi::recall(gpu->search(wi::view(D.q, D.d), a), fixed);
+    WI_CHECK(r_small > 0.0);
+    // FP16 storage: recall vs FP32 IVF at the same nprobe.
+    IvfConfig h = v;
+    h.fp16_storage = true;
+    auto g16 = make_ivf_flat_index(cfg(D.d, m, Device::cuda(0)), h);
+    g16->set_centroids(gpu->centroids());
+    g16->add_with_ids(wi::view(D.x, D.d), IdView{D.ids.data(), D.n});
+    auto f32 = make_ivf_flat_index(cfg(D.d, m, Device::cuda(0)), v);
+    f32->set_centroids(gpu->centroids());
+    f32->add_with_ids(wi::view(D.x, D.d), IdView{D.ids.data(), D.n});
+    const double r16 = wi::recall(g16->search(wi::view(D.q, D.d), wi::sp(10, 40)),
+                                  f32->search(wi::view(D.q, D.d), wi::sp(10, 40)));
+    std::printf("fp16 recall vs fp32 (metric %d): %.4f\n", static_cast<int>(m), r16);
+    WI_CHECK(r16 >= 0.95);
+    WI_CHECK(g16->stats().device_bytes < f32->stats().device_bytes);
+  }
+}
+
+WI_TEST(gpu_ivf_pq_matches_cpu_quality) {
+  require_gpu();
+  const std::size_t n = 30000, d = 64, nq = 64;
+  const auto x = wi::clustered(n, d, 100, 21);
+  const auto q = wi::clustered(nq, d, 100, 22);
+  for (Metric m : {Metric::kL2, Metric::kCosine, Metric::kInnerProduct}) {
+    auto exact = make_flat_index(cfg(d, m, Device::cpu()));
+    exact->add(wi::view(x, d));
+    const auto truth = exact->search(wi::view(q, d), wi::sp(10));
+    IvfPqConfig p;
+    p.ivf.nlist = 128;
+    p.ivf.kmeans_iters = 8;
+    p.m = 16;
+    p.pq_iters = 8;
+    p.keep_raw = true;
+    auto gpu = make_ivf_pq_index(cfg(d, m, Device::cuda(0)), p);
+    gpu->train(wi::view(x, d));
+    gpu->add(wi::view(x, d));
+    SearchParams rr = wi::sp(10, 16);
+    rr.rerank = 10;
+    const double r_pq = wi::recall(gpu->search(wi::view(q, d), wi::sp(10, 16)), truth);
+    const double r_rr = wi::recall(gpu->search(wi::view(q, d), rr), truth);
+    std::printf("gpu ivf-pq metric %d: recall %.3f, reranked %.3f\n", static_cast<int>(m), r_pq, r_rr);
+    if (m != Metric::kInnerProduct) WI_CHECK(r_pq >= 0.5);
+    WI_CHECK(r_rr >= 0.85);
+    // GPU ADC == CPU ADC given the same codebooks/codes (restore into a CPU index).
+    const std::string path = wi::temp_path("gpu_pq.widx");
+    save_index(*gpu, path);
+    auto cpu = load_index(path, "cpu");
+    const auto a = gpu->search(wi::view(q, d), wi::sp(10, 16));
+    const auto b = cpu->search(wi::view(q, d), wi::sp(10, 16));
+    std::size_t same = 0;
+    for (std::size_t i = 0; i < a.ids.size(); ++i) {
+      same += a.ids[i] == b.ids[i];
+      WI_CHECK_NEAR(a.scores[i], b.scores[i], 1e-3, 1e-4);
+    }
+    WI_CHECK(same * 100 >= a.ids.size() * 97);
+    std::remove(path.c_str());
+  }
+}
+
+WI_TEST(streaming_equals_resident) {
+  require_gpu();
+  Data D;
+  for (Metric m : {Metric::kL2, Metric::kCosine}) {
+    auto resident = make_flat_index(cfg(D.d, m, Device::cuda(0)));
+    D.fill(*resident);
+    for (int tier = 0; tier < 2; ++tier) {
+      StreamingConfig sc;
+      sc.chunk_rows = 3001;  // uneven chunks
+      if (tier == 1) sc.storage_path = wi::temp_path("stream.bin");
+      auto s = make_streaming_flat_index(cfg(D.d, m, Device::cuda(0)), sc);
+      D.fill(*s);
+      WI_CHECK_EQ(s->size(), resident->size());
+      for (std::uint64_t mask : {kAllLabels, std::uint64_t{0b11}}) {
+        for (std::int64_t k : {1, 10, 64, 200}) {
+          const auto a = s->search(wi::view(D.q, D.d), wi::sp(k, 0, mask));
+          const auto b = resident->search(wi::view(D.q, D.d), wi::sp(k, 0, mask));
+          WI_CHECK(a.ids == b.ids);
+          WI_CHECK(a.scores == b.scores);
+        }
+      }
+      const auto st = s->last_stats();
+      WI_CHECK(st.chunks == 7);
+      WI_CHECK(st.bytes_h2d > D.n * D.d * 4);
+      if (tier == 1) std::remove(sc.storage_path.c_str());
+    }
+  }
+}
+
+WI_TEST(replication_and_persistence_on_gpu) {
+  require_gpu();
+  Data D;
+  const int ng = cuda_device_count();
+  std::string devs = "cuda:0,cuda:0";
+  if (ng >= 2) devs = "cuda:0,cuda:1";
+  auto rep = make_replicated_flat_index(cfg(D.d, Metric::kL2, Device::cuda(0)), devs);
+  auto single = make_flat_index(cfg(D.d, Metric::kL2, Device::cuda(0)));
+  D.fill(*rep);
+  D.fill(*single);
+  const auto q = wi::random_matrix(301, D.d, 30);
+  const auto a = rep->search(wi::view(q, D.d), wi::sp(10));
+  const auto b = single->search(wi::view(q, D.d), wi::sp(10));
+  WI_CHECK(a.ids == b.ids);
+  const std::string path = wi::temp_path("gpu_flat.widx");
+  save_index(*single, path);
+  auto loaded = load_index(path, "cuda:0");
+  const auto c = loaded->search(wi::view(q, D.d), wi::sp(10, 0, 0b1));
+  const auto e = single->search(wi::view(q, D.d), wi::sp(10, 0, 0b1));
+  WI_CHECK(c.ids == e.ids);
+  std::remove(path.c_str());
+  const double bw = measure_h2d_bandwidth_gbps(std::size_t{256} << 20, 0, true, 3);
+  std::printf("pinned H2D bandwidth: %.2f GB/s\n", bw);
+  WI_CHECK(bw > 1.0);
+}
+
+int main(int argc, char** argv) {
+  return wi::run_all(argc, argv);
+}

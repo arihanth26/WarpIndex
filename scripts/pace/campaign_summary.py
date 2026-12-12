@@ -19,6 +19,8 @@ import re
 import sys
 
 JOBS = ["corr-h100", "corr-v100", "corr-a100", "corr-l40s", "profile", "bench-std", "bench-ivf", "multi2", "multi4"]
+JOBS2 = ["c2-corr-h100", "c2-corr-v100", "c2-ivf-synth", "c2-ivf-real", "c2-adapt", "c2-filter", "c2-stream",
+         "c2-cache", "c2-scale", "c2-serve", "c2-paper"]
 
 
 def newest(root: str, name: str):
@@ -118,9 +120,31 @@ def multi(d: str):
                           f"resident={r['gpu_resident_ms']} ms  ({r['device']})")
 
 
+def experiments(d: str):
+    for ln in tail(os.path.join(d, "job.log"), r"END |status", 20):
+        print("   ", ln)
+    for f in sorted(glob.glob(os.path.join(d, "exp", "*.summary.txt"))):
+        print(f"   --- {os.path.basename(f)}")
+        with open(f) as fh:
+            lines = fh.read().splitlines()
+        for ln in lines[:60]:
+            print("   ", ln[:170])
+        if len(lines) > 60:
+            print(f"    ... {len(lines) - 60} more lines in {f}")
+    for f in sorted(glob.glob(os.path.join(d, "*.log"))):
+        if os.path.basename(f) in ("job.log",):
+            continue
+        for ln in tail(f, r"Traceback|Error|error:|FAILED|passed|failed", 3):
+            print(f"   {os.path.basename(f)}: {ln.strip()[:170]}")
+    if os.path.isdir(os.path.join(d, "paper")):
+        print("   paper outputs:", ", ".join(sorted(os.listdir(os.path.join(d, "paper")))))
+
+
 def main() -> int:
-    root = sys.argv[1] if len(sys.argv) > 1 else "results/pace"
-    for name in JOBS:
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    two = "--campaign2" in sys.argv
+    root = args[0] if args else "results/pace"
+    for name in (JOBS2 if two else JOBS):
         hit = newest(root, name)
         if not hit:
             print(f"== {name}: no result directory")
@@ -129,8 +153,10 @@ def main() -> int:
         print(f"== {name} (job {jid}) {d}")
         for ln in tail(os.path.join(d, "job.log"), r"status|FAILED|WARNING", 3):
             print("   ", ln)
-        if name.startswith("corr"):
+        if "corr" in name:
             correctness(d)
+        elif name.startswith("c2-"):
+            experiments(d)
         elif name.startswith("bench"):
             bench(d)
         elif name == "profile":

@@ -101,6 +101,7 @@ M2="$(submit multi2 "${DEP}" --gres=gpu:h100:2 --cpus-per-task=16 --mem=96G -t 0
 M4="$(submit multi4 "${DEP}" --gres=gpu:h100:4 --cpus-per-task=16 --mem=128G -t 01:30:00 \
       --export="${E90}" scripts/pace/run_multi_gpu.slurm)"
 
+[[ "${DRY}" == "1" ]] && { echo "(dry run: nothing was submitted)"; exit 0; }
 cat <<MSG
 
 All jobs submitted. Monitor with:

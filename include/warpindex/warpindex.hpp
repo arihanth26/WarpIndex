@@ -14,4 +14,5 @@
 #include "warpindex/runtime.hpp"
 #include "warpindex/search.hpp"
 #include "warpindex/sharded_index.hpp"
+#include "warpindex/streaming_index.hpp"
 #include "warpindex/types.hpp"
