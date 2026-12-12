@@ -109,3 +109,17 @@ Jobs: correctness on H100, V100, A100 and L40S (each with its own build director
 `build/camp-sm<arch>`, rebuilt from the current commit), then, only if H100 correctness
 passes: profiling of four Top-K variants, the standard benchmark, the IVF benchmark,
 and 2- and 4-GPU sharding jobs (checks plus a G = 1, 2, 4 scaling sweep).
+
+## Campaign 2 (Phases 1–10, separate checkout)
+
+Independent of campaign 1: it clones/updates `~/scratch/WarpIndex-c2` from `origin/main`, reuses the
+`.venv311` venv, installs `h5py matplotlib` (+ FAISS), downloads SIFT1M and GloVe-100 into
+`~/scratch/warpindex-data`, then submits 11 jobs (2 correctness, 8 experiment/service jobs after H100
+correctness, 1 paper job after everything).
+
+```bash
+bash ~/scratch/WarpIndex/scripts/pace/submit_campaign2.sh --dry-run    # optional
+bash ~/scratch/WarpIndex/scripts/pace/submit_campaign2.sh [--with-gist]
+# ... when squeue is empty:
+bash ~/scratch/WarpIndex-c2/scripts/pace/campaign_summary.sh --campaign2
+```

@@ -1,6 +1,6 @@
 # Development status
 
-_Last updated: 2026-12-12 (Phase 0 GPU-validated; Phase 1 steps 1–2 validated; Phase 1 step 3, Phase 2 IVF-Flat and Phase 7 sharding written, awaiting the GPU campaign)._
+_Last updated: 2026-12-12. Phase 0 and Phase 1 steps 1–2 GPU-validated. Everything else (Phases 1–10) is written and CPU/CI-tested where possible; GPU validation is campaign 1 (`submit_campaign.sh`) and campaign 2 (`submit_campaign2.sh`). Per-phase detail: [PHASES.md](PHASES.md)._
 
 Labels: **validated** = built and tested here · **unvalidated** = written but not
 compiled and/or not executed · **planned** = not written.
