@@ -35,10 +35,16 @@ def main(argv=None):
             def run(g=g, mode=mode):
                 idx = warpindex.FlatIndex(a.d, "l2", devs(g), mode=mode, max_workspace_bytes=2 << 30)
                 idx.add(x)
-                return timed_search(lambda b: idx.search(b, a.k), q, a.batch, a.reps)
+                out = timed_search(lambda b: idx.search(b, a.k), q, a.batch, a.reps)
+                # Host merge cost of the shard results (sharded mode), one batch.
+                idx.search(q[: a.batch], a.k, collect_timings=True)
+                t = idx.last_timings or {}
+                out["merge_ms"] = t.get("merge_ms", -1.0) if mode == "shard" else 0.0
+                out["batch_ms"] = out["latency_p50_ms"]
+                return out
             rec.run(dict(n=a.n, d=a.d, k=a.k, batch=a.batch, gpus=g, mode=mode, method=mode, params=f"G={g}"), run)
         g *= 2
-    rec.write(["mode", "gpus", "qps", "latency_p50_ms"])
+    rec.write(["mode", "gpus", "qps", "latency_p50_ms", "merge_ms"])
 
 
 if __name__ == "__main__":

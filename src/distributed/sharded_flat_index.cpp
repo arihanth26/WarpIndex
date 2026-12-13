@@ -2,6 +2,7 @@
 //
 // Sharded flat index: parallel per-device search + exact k-way merge.
 #include <algorithm>
+#include <chrono>
 #include <exception>
 #include <string>
 #include <thread>
@@ -129,6 +130,7 @@ SearchResult ShardedFlatIndex::search(MatrixView queries, const SearchParams& pa
   out.scores.assign(nq * k, worst_score(metric()));
   out.ids.assign(nq * k, kInvalidId);
   std::vector<std::size_t> pos(s);
+  const auto merge_start = std::chrono::steady_clock::now();
   for (std::size_t q = 0; q < nq; ++q) {
     std::fill(pos.begin(), pos.end(), 0);
     for (std::size_t j = 0; j < k; ++j) {
@@ -149,9 +151,12 @@ SearchResult ShardedFlatIndex::search(MatrixView queries, const SearchParams& pa
       ++pos[best];
     }
   }
+  const double merge_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - merge_start).count();
   if (params.collect_timings) {
     // Shards run in parallel: report the slowest shard per phase.
     out.timings = SearchTimings{0.0, 0.0, 0.0, 0.0, 0};
+    out.timings.merge_ms = merge_ms;
     for (const auto& p : parts) {
       out.timings.h2d_ms = std::max(out.timings.h2d_ms, p.timings.h2d_ms);
       out.timings.distance_ms = std::max(out.timings.distance_ms, p.timings.distance_ms);

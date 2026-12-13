@@ -90,7 +90,8 @@ IndexConfig base_config(std::size_t dimension, const std::string& metric, const 
 std::unique_ptr<IvfIndex> make_ivf(std::size_t dimension, const std::string& metric,
                                    const std::string& device, std::size_t nlist, std::size_t nprobe,
                                    int kmeans_iters, std::uint64_t seed, std::size_t max_train_points,
-                                   std::size_t max_workspace_bytes, bool fp16_storage) {
+                                   std::size_t max_workspace_bytes, bool fp16_storage,
+                                   std::size_t gpu_cache_bytes, const std::string& cache_policy) {
   IvfConfig v;
   v.nlist = nlist;
   v.nprobe = nprobe;
@@ -98,6 +99,8 @@ std::unique_ptr<IvfIndex> make_ivf(std::size_t dimension, const std::string& met
   v.seed = seed;
   v.max_train_points = max_train_points;
   v.fp16_storage = fp16_storage;
+  v.gpu_cache_bytes = gpu_cache_bytes;
+  v.cache_policy = cache_policy;
   return make_ivf_flat_index(base_config(dimension, metric, device, max_workspace_bytes), v);
 }
 
@@ -105,7 +108,7 @@ std::unique_ptr<IvfPqIndex> make_pq(std::size_t dimension, const std::string& me
                                     const std::string& device, std::size_t nlist, std::size_t nprobe,
                                     std::size_t m, int kmeans_iters, int pq_iters, std::uint64_t seed,
                                     std::size_t max_train_points, bool keep_raw,
-                                    std::size_t max_workspace_bytes) {
+                                    std::size_t max_workspace_bytes, bool rerank_on_gpu) {
   IvfPqConfig p;
   p.ivf.nlist = nlist;
   p.ivf.nprobe = nprobe;
@@ -115,6 +118,7 @@ std::unique_ptr<IvfPqIndex> make_pq(std::size_t dimension, const std::string& me
   p.m = m;
   p.pq_iters = pq_iters;
   p.keep_raw = keep_raw;
+  p.rerank_on_gpu = rerank_on_gpu;
   return make_ivf_pq_index(base_config(dimension, metric, device, max_workspace_bytes), p);
 }
 
@@ -212,6 +216,7 @@ PYBIND11_MODULE(_warpindex, m) {
             timings["topk_ms"] = r.timings.topk_ms;
             timings["d2h_ms"] = r.timings.d2h_ms;
             timings["num_tiles"] = r.timings.num_tiles;
+            timings["merge_ms"] = r.timings.merge_ms;
             const std::size_t nq = r.num_queries, kk = r.k;
             return py::make_tuple(to_numpy(std::move(r.scores), nq, kk), to_numpy(std::move(r.ids), nq, kk),
                                   timings);
@@ -264,8 +269,31 @@ PYBIND11_MODULE(_warpindex, m) {
       .def(py::init(&make_ivf), py::arg("dimension"), py::arg("metric") = "l2", py::arg("device") = "cpu",
            py::arg("nlist") = 1024, py::arg("nprobe") = 16, py::arg("kmeans_iters") = 20,
            py::arg("seed") = 1234, py::arg("max_train_points") = std::size_t{256} * 1024,
-           py::arg("max_workspace_bytes") = std::size_t{512} << 20, py::arg("fp16_storage") = false)
+           py::arg("max_workspace_bytes") = std::size_t{512} << 20, py::arg("fp16_storage") = false,
+           py::arg("gpu_cache_bytes") = 0, py::arg("cache_policy") = "lru")
       .def("train", &add_train, py::arg("vectors"))
+      .def(
+          "warm_cache",
+          [](IvfIndex& self, const FloatArray& queries, std::size_t nprobe) {
+            const MatrixView q = as_matrix(queries, "queries");
+            py::gil_scoped_release nogil;
+            self.warm_cache(q, nprobe);
+          },
+          py::arg("queries"), py::arg("nprobe"))
+      .def("cache_stats",
+           [](const IvfIndex& self) {
+             const IvfCacheStats c = self.cache_stats();
+             py::dict d;
+             d["slots"] = c.slots;
+             d["resident"] = c.resident;
+             d["pinned"] = c.pinned;
+             d["hits"] = c.hits;
+             d["misses"] = c.misses;
+             d["bytes_h2d"] = c.bytes_h2d;
+             d["chunks"] = c.chunks;
+             return d;
+           })
+      .def("reset_cache_stats", &IvfIndex::reset_cache_stats)
       .def_property_readonly("is_trained", &IvfIndex::is_trained)
       .def_property_readonly("nlist", [](const IvfIndex& i) { return i.ivf_config().nlist; })
       .def_property(
@@ -297,7 +325,7 @@ PYBIND11_MODULE(_warpindex, m) {
            py::arg("nlist") = 1024, py::arg("nprobe") = 16, py::arg("m") = 16, py::arg("kmeans_iters") = 20,
            py::arg("pq_iters") = 20, py::arg("seed") = 1234,
            py::arg("max_train_points") = std::size_t{256} * 1024, py::arg("keep_raw") = false,
-           py::arg("max_workspace_bytes") = std::size_t{512} << 20)
+           py::arg("max_workspace_bytes") = std::size_t{512} << 20, py::arg("rerank_on_gpu") = true)
       .def_property_readonly("m", [](const IvfPqIndex& i) { return i.pq_config().m; })
       .def_property_readonly("keep_raw", [](const IvfPqIndex& i) { return i.pq_config().keep_raw; })
       .def_property_readonly("code_bytes", &IvfPqIndex::code_bytes)

@@ -24,6 +24,11 @@ void IvfConfig::validate() const {
   if (nprobe == 0) throw InvalidArgument("IVF: nprobe must be >= 1");
   if (kmeans_iters < 0) throw InvalidArgument("IVF: kmeans_iters must be >= 0");
   if (max_train_points == 0) throw InvalidArgument("IVF: max_train_points must be >= 1");
+  if (cache_policy != "lru" && cache_policy != "gdsf" && cache_policy != "static") {
+    throw InvalidArgument("IVF: cache_policy must be lru, gdsf or static");
+  }
+  if (gpu_cache_bytes > 0 && fp16_storage)
+    throw NotSupported("IVF: the GPU list cache does not support fp16_storage");
 }
 
 IvfFlatIndex::IvfFlatIndex(const IndexConfig& config, const IvfConfig& ivf)
@@ -158,15 +163,33 @@ SearchResult IvfFlatIndex::search(MatrixView queries, const SearchParams& params
   const std::size_t nprobe =
       std::min(ivf_.nlist, params.nprobe > 0 ? static_cast<std::size_t>(params.nprobe) : ivf_.nprobe);
   const Metric m = metric();
+  // Phase 6 filter-aware probing: with a filter (or deletes), examine more
+  // coarse candidates and skip lists without allowed vectors.
+  const bool filtered = !labels_->unfiltered(params.label_mask);
+  detail::ListLabelHist hist;
+  if (filtered) {
+    hist.reset(ivf_.nlist);
+    for (std::size_t l = 0; l < ivf_.nlist; ++l) {
+      for (std::size_t row : lists_[l]) hist.add(l, labels_->label(row));
+    }
+  }
+  const std::size_t ncand = filtered ? detail::filtered_candidates(nprobe, ivf_.nlist) : nprobe;
   std::vector<std::pair<float, idx_t>> cand;
+  std::vector<float> cs(ncand);
+  std::vector<idx_t> ci(ncand);
+  std::vector<std::int32_t> chosen(nprobe);
   for (std::size_t q = 0; q < nq; ++q) {
     cand.clear();
-    const auto best = nearest_lists(queries.row(q), nprobe);
-    std::vector<float> cs(best.size());
-    for (std::size_t j = 0; j < best.size(); ++j) cs[j] = best[j].first;
-    const std::size_t used = detail::adaptive_probe_count(m, cs.data(), best.size(), params.adaptive_ratio);
+    const auto best = nearest_lists(queries.row(q), ncand);
+    for (std::size_t j = 0; j < best.size(); ++j) {
+      cs[j] = best[j].first;
+      ci[j] = best[j].second;
+    }
+    const std::size_t used =
+        detail::select_probes(m, cs.data(), ci.data(), best.size(), nprobe, params.adaptive_ratio,
+                              filtered ? &hist : nullptr, params.label_mask, chosen.data());
     for (std::size_t j = 0; j < used; ++j) {
-      for (std::size_t row : lists_[static_cast<std::size_t>(best[j].second)]) {
+      for (std::size_t row : lists_[static_cast<std::size_t>(chosen[j])]) {
         if (!labels_->allowed(row, params.label_mask)) continue;
         cand.emplace_back(reference::score(m, queries.row(q), store_.row(row), dimension()), store_.id(row));
       }

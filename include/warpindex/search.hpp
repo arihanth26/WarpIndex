@@ -21,6 +21,7 @@ struct SearchTimings {
   double topk_ms = -1.0;      ///< Top-K selection (sort + gather).
   double d2h_ms = -1.0;       ///< Result download (device -> host).
   int num_tiles = 0;          ///< Number of query tiles executed.
+  double merge_ms = -1.0;     ///< Multi-device indexes: host merge of shard results.
 };
 
 /// Result of searching `num_queries` queries for `k` neighbours each.

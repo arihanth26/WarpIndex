@@ -6,6 +6,7 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <string>
 #include <vector>
@@ -127,6 +128,72 @@ void launch_scan(dim3 grid, std::size_t smem, cudaStream_t s, const std::uint8_t
   WARPINDEX_CUDA_CHECK_LAUNCH();
 }
 
+// rank of each candidate ID (binary search in the ascending ids_by_rank);
+// padding (-1) or unknown -> kNoRank.
+__global__ void rank_of_ids_kernel(const idx_t* __restrict__ ids, std::int64_t total,
+                                   const idx_t* __restrict__ by_rank, std::int64_t n,
+                                   std::int32_t* __restrict__ ranks) {
+  for (std::int64_t i = blockIdx.x * static_cast<std::int64_t>(blockDim.x) + threadIdx.x; i < total;
+       i += static_cast<std::int64_t>(gridDim.x) * blockDim.x) {
+    const idx_t id = ids[i];
+    std::int32_t r = kNoRank;
+    if (id >= 0) {
+      std::int64_t lo = 0, hi = n;
+      while (lo < hi) {
+        const std::int64_t mid = (lo + hi) / 2;
+        if (by_rank[mid] < id) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      if (lo < n && by_rank[lo] == id) r = static_cast<std::int32_t>(lo);
+    }
+    ranks[i] = r;
+  }
+}
+
+// Exact rescoring: grid = rows, 8 warps per block, one warp per candidate.
+// Mode 0 = L2, 1 = IP, 2 = cosine (query already unit-normalised; divide by
+// the stored norm of the raw vector).
+template <int Mode>
+__global__ void __launch_bounds__(kThreads)
+    rerank_kernel(const float* __restrict__ raw, const float* __restrict__ norms,
+                  const float* __restrict__ queries, std::int32_t* __restrict__ ranks, std::int64_t kk,
+                  std::int64_t d, float* __restrict__ keys) {
+  const std::int64_t q = blockIdx.x;
+  const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
+  const float* qv = queries + q * d;
+  for (std::int64_t j = warp; j < kk; j += kThreads / 32) {
+    const std::int32_t r = ranks[q * kk + j];
+    float acc = 0.0f;
+    if (r != kNoRank) {
+      const float* v = raw + static_cast<std::int64_t>(r) * d;
+      for (std::int64_t t = lane; t < d; t += 32) {
+        if (Mode == 0) {
+          const float diff = qv[t] - v[t];
+          acc = fmaf(diff, diff, acc);
+        } else {
+          acc = fmaf(qv[t], v[t], acc);
+        }
+      }
+#pragma unroll
+      for (int off = 16; off > 0; off >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, off);
+    }
+    if (lane == 0) {
+      float s;
+      if (r == kNoRank) {
+        s = Mode == 0 ? INFINITY : -INFINITY;
+      } else if (Mode == 2) {
+        s = norms[r] == 0.0f ? 0.0f : acc / norms[r];
+      } else {
+        s = acc;
+      }
+      keys[q * kk + j] = s == 0.0f ? 0.0f : s;
+    }
+  }
+}
+
 IndexConfig flat_config(const IndexConfig& c, std::size_t dim, Metric metric) {
   IndexConfig cc = c;
   cc.dimension = dim;
@@ -151,6 +218,7 @@ struct GpuIvfPqIndex::Impl {
   std::vector<std::size_t> list_rows;
   std::int64_t max_list = 0;
   bool labels_dirty = true;
+  DeviceBuffer<float> raw_by_rank, raw_norms;  // GPU reranking (keep_raw && rerank_on_gpu)
 };
 
 GpuIvfPqIndex::GpuIvfPqIndex(const IndexConfig& config, const IvfPqConfig& pq) : IvfPqBase(config, pq) {
@@ -220,6 +288,28 @@ void GpuIvfPqIndex::on_rows_changed() {
   im.offsets = std::move(doff);
   im.list_ranks = std::move(dr);
   im.ids_by_rank = std::move(di);
+  if (pq_.keep_raw && pq_.rerank_on_gpu) {
+    // Raw vectors in rank (ascending-ID) order for GPU reranking.
+    const std::size_t d = dimension();
+    std::vector<float> rv(n * d), rn(config_.metric == Metric::kCosine ? n : 0);
+    for (std::size_t i = 0; i < n; ++i) {
+      const std::size_t row = L.order[i], rank = static_cast<std::size_t>(L.rank_at_pos[i]);
+      std::copy(raw_.begin() + static_cast<std::ptrdiff_t>(row * d),
+                raw_.begin() + static_cast<std::ptrdiff_t>((row + 1) * d),
+                rv.begin() + static_cast<std::ptrdiff_t>(rank * d));
+      if (!rn.empty()) {
+        double nn = 0.0;
+        for (std::size_t t = 0; t < d; ++t) nn += static_cast<double>(raw_[row * d + t]) * raw_[row * d + t];
+        rn[rank] = static_cast<float>(std::sqrt(nn));
+      }
+    }
+    DeviceBuffer<float> drv(rv.size(), im.dev), drn(rn.size(), im.dev);
+    drv.copy_from_host(rv.data(), rv.size(), 0, s);
+    if (!rn.empty()) drn.copy_from_host(rn.data(), rn.size(), 0, s);
+    im.stream.synchronize();
+    im.raw_by_rank = std::move(drv);
+    im.raw_norms = std::move(drn);
+  }
   im.list_rows = std::move(L.order);
   im.max_list = L.max_list;
   im.labels_dirty = true;
@@ -248,13 +338,15 @@ SearchResult GpuIvfPqIndex::search(MatrixView queries, const SearchParams& param
   const std::size_t nq = queries.rows, k = static_cast<std::size_t>(params.k), d = dimension(), m = pq_.m;
   const std::size_t kk = params.rerank > 0 ? k * static_cast<std::size_t>(params.rerank) : k;
   if (params.rerank > 0 && !pq_.keep_raw) throw InvalidArgument("rerank needs IvfPqConfig::keep_raw = true");
+  const bool gpu_rr = params.rerank > 0 && pq_.rerank_on_gpu;
+  const std::size_t kout = gpu_rr ? k : kk;  // rows of the host result
   SearchResult result;
   result.num_queries = nq;
-  result.k = kk;
-  result.scores.assign(nq * kk, worst_score(metric));
-  result.ids.assign(nq * kk, kInvalidId);
+  result.k = kout;
+  result.scores.assign(nq * kout, worst_score(metric));
+  result.ids.assign(nq * kout, kInvalidId);
   if (nq == 0 || size() == 0 || !is_trained() || params.label_mask == 0) {
-    return params.rerank > 0 ? rerank_exact(queries, result, k) : result;
+    return params.rerank > 0 && !gpu_rr ? rerank_exact(queries, result, k) : result;
   }
   if (!bitonic_topk_supported(static_cast<std::int64_t>(kk)))
     throw NotSupported("GPU IVF-PQ supports k * rerank <= 512");
@@ -298,6 +390,13 @@ SearchResult GpuIvfPqIndex::search(MatrixView queries, const SearchParams& param
   DeviceBuffer<std::int32_t> d_ra(tile * static_cast<std::size_t>(seg), im.dev), d_rb(tile * cand, im.dev);
   DeviceBuffer<float> d_out_s(tile * kk, im.dev);
   DeviceBuffer<idx_t> d_out_i(tile * kk, im.dev);
+  const std::size_t cand2 = gpu_rr ? static_cast<std::size_t>(bitonic_candidates(
+                                         static_cast<std::int64_t>(kk), static_cast<std::int64_t>(k)))
+                                   : 0;
+  DeviceBuffer<float> d_rk(gpu_rr ? tile * kk : 0, im.dev), d_rk2(tile * cand2, im.dev);
+  DeviceBuffer<std::int32_t> d_rr(gpu_rr ? tile * kk : 0, im.dev), d_rr2(tile * cand2, im.dev);
+  DeviceBuffer<float> d_fin_s(gpu_rr ? tile * k : 0, im.dev);
+  DeviceBuffer<idx_t> d_fin_i(gpu_rr ? tile * k : 0, im.dev);
   const std::size_t smem = sizeof(float) * (m * 256 + d + 1);
   const std::int32_t* lbl = filtered ? im.list_labels.data() : nullptr;
 
@@ -332,9 +431,38 @@ SearchResult GpuIvfPqIndex::search(MatrixView queries, const SearchParams& param
     bitonic_reduce_and_gather(metric, d_ka.data(), d_ra.data(), seg, seg, static_cast<std::int64_t>(rows),
                               static_cast<std::int64_t>(kk), im.ids_by_rank.data(), d_ka.data(), d_ra.data(),
                               d_kb.data(), d_rb.data(), d_out_s.data(), d_out_i.data(), s);
+    if (gpu_rr) {
+      const auto total = static_cast<std::int64_t>(rows * kk);
+      const auto blocks =
+          static_cast<unsigned>(std::min<std::int64_t>((total + kThreads - 1) / kThreads, 4096));
+      rank_of_ids_kernel<<<blocks, kThreads, 0, s>>>(d_out_i.data(), total, im.ids_by_rank.data(),
+                                                     static_cast<std::int64_t>(registry_.size()),
+                                                     d_rr.data());
+      WARPINDEX_CUDA_CHECK_LAUNCH();
+      const auto kkl = static_cast<std::int64_t>(kk);
+      if (metric == Metric::kL2) {
+        rerank_kernel<0><<<static_cast<unsigned>(rows), kThreads, 0, s>>>(
+            im.raw_by_rank.data(), nullptr, d_q.data(), d_rr.data(), kkl, dd, d_rk.data());
+      } else if (metric == Metric::kInnerProduct) {
+        rerank_kernel<1><<<static_cast<unsigned>(rows), kThreads, 0, s>>>(
+            im.raw_by_rank.data(), nullptr, d_q.data(), d_rr.data(), kkl, dd, d_rk.data());
+      } else {
+        rerank_kernel<2><<<static_cast<unsigned>(rows), kThreads, 0, s>>>(
+            im.raw_by_rank.data(), im.raw_norms.data(), d_q.data(), d_rr.data(), kkl, dd, d_rk.data());
+      }
+      WARPINDEX_CUDA_CHECK_LAUNCH();
+      bitonic_reduce_and_gather(metric, d_rk.data(), d_rr.data(), kkl, kkl, static_cast<std::int64_t>(rows),
+                                static_cast<std::int64_t>(k), im.ids_by_rank.data(), d_rk.data(), d_rr.data(),
+                                d_rk2.data(), d_rr2.data(), d_fin_s.data(), d_fin_i.data(), s);
+    }
     if (timed) e3.record(s);
-    d_out_s.copy_to_host(result.scores.data() + q0 * kk, rows * kk, 0, s);
-    d_out_i.copy_to_host(result.ids.data() + q0 * kk, rows * kk, 0, s);
+    if (gpu_rr) {
+      d_fin_s.copy_to_host(result.scores.data() + q0 * k, rows * k, 0, s);
+      d_fin_i.copy_to_host(result.ids.data() + q0 * k, rows * k, 0, s);
+    } else {
+      d_out_s.copy_to_host(result.scores.data() + q0 * kk, rows * kk, 0, s);
+      d_out_i.copy_to_host(result.ids.data() + q0 * kk, rows * kk, 0, s);
+    }
     if (timed) {
       e4.record(s);
       im.stream.synchronize();
@@ -346,15 +474,15 @@ SearchResult GpuIvfPqIndex::search(MatrixView queries, const SearchParams& param
     }
   }
   im.stream.synchronize();
-  return params.rerank > 0 ? rerank_exact(queries, result, k) : result;
+  return params.rerank > 0 && !gpu_rr ? rerank_exact(queries, result, k) : result;
 }
 
 IndexStats GpuIvfPqIndex::stats() const {
   IndexStats st = IvfPqBase::stats();
   const Impl& im = *impl_;
-  st.device_bytes = im.cents.bytes() + im.cb.bytes() + im.codes.bytes() + im.offsets.bytes() +
-                    im.list_ranks.bytes() + im.list_labels.bytes() + im.ids_by_rank.bytes() +
-                    (im.coarse ? im.coarse->stats().device_bytes : 0);
+  st.device_bytes = im.raw_by_rank.bytes() + im.raw_norms.bytes() + im.cents.bytes() + im.cb.bytes() +
+                    im.codes.bytes() + im.offsets.bytes() + im.list_ranks.bytes() + im.list_labels.bytes() +
+                    im.ids_by_rank.bytes() + (im.coarse ? im.coarse->stats().device_bytes : 0);
   return st;
 }
 

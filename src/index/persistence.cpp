@@ -22,6 +22,8 @@ void write_ivf_config(detail::Writer& w, const IvfConfig& c) {
   w.pod<std::uint64_t>(c.seed);
   w.pod<std::uint64_t>(c.max_train_points);
   w.pod<std::uint8_t>(c.fp16_storage ? 1 : 0);
+  w.pod<std::uint64_t>(c.gpu_cache_bytes);
+  w.str(c.cache_policy);
 }
 
 IvfConfig read_ivf_config(detail::Reader& r) {
@@ -32,6 +34,8 @@ IvfConfig read_ivf_config(detail::Reader& r) {
   c.seed = r.pod<std::uint64_t>();
   c.max_train_points = r.pod<std::uint64_t>();
   c.fp16_storage = r.pod<std::uint8_t>() != 0;
+  c.gpu_cache_bytes = r.pod<std::uint64_t>();
+  c.cache_policy = r.str(16);
   return c;
 }
 

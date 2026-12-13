@@ -58,8 +58,8 @@ DistanceKernel parse_distance_kernel(std::string_view name);
 /// | kBitonic | score row + multi-pass bitonic chunk select, k <= 512 (step 2)  |
 /// | kFused   | tiled scoring fused with per-block selection, k <= 64 and the   |
 /// |          | tiled kernel; no score row is written (Phase 1 step 3)          |
-/// | kAuto    | kBitonic for k <= 512, else kSort (fastest measured on H100;    |
-/// |          | kFused was slower, see PHASE1_STEP3_PROFILE_H100.md)            |
+/// | kAuto    | kFused for k <= 64 and >= 128 queries per call, else kBitonic   |
+/// |          | for k <= 512, else kSort (measured on H100, RESULTS_2026-12.md) |
 ///
 /// A requested algorithm that does not apply (k too large, naive kernel)
 /// falls back down the list kFused -> kBitonic -> kSort. All order results by

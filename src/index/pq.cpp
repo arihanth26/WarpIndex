@@ -89,6 +89,7 @@ void write_ivf_pq_config(std::ostream& out, const IvfPqConfig& c) {
   w.pod<std::uint64_t>(c.m);
   w.pod<std::int32_t>(c.pq_iters);
   w.pod<std::uint8_t>(c.keep_raw ? 1 : 0);
+  w.pod<std::uint8_t>(c.rerank_on_gpu ? 1 : 0);
 }
 
 IvfPqConfig read_ivf_pq_config(std::istream& in) {
@@ -102,6 +103,7 @@ IvfPqConfig read_ivf_pq_config(std::istream& in) {
   c.m = r.pod<std::uint64_t>();
   c.pq_iters = r.pod<std::int32_t>();
   c.keep_raw = r.pod<std::uint8_t>() != 0;
+  c.rerank_on_gpu = r.pod<std::uint8_t>() != 0;
   return c;
 }
 

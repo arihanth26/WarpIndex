@@ -35,6 +35,20 @@ class _IvfMixin(_IndexBase):
     def centroids(self) -> np.ndarray:
         return self._index.centroids()
 
+    def warm_cache(self, queries, nprobe: int) -> None:
+        """GPU list cache: preload (lru/gdsf) or pin (static) the lists these queries probe most."""
+        q = np.asarray(queries)
+        if q.ndim == 1:
+            q = q.reshape(1, -1)
+        self._index.warm_cache(self._as_matrix(q, "queries"), _check_int("nprobe", nprobe, 1))
+
+    def cache_stats(self) -> dict:
+        """GPU list cache counters: slots, resident, pinned, hits, misses, bytes_h2d, chunks."""
+        return self._index.cache_stats()
+
+    def reset_cache_stats(self) -> None:
+        self._index.reset_cache_stats()
+
     def probe_lists(self, queries, nprobe: int) -> np.ndarray:
         """The ``nprobe`` best lists per query, best first (probe traces, Phase 4)."""
         q = np.asarray(queries)
@@ -54,6 +68,9 @@ class IVFFlatIndex(_IvfMixin):
     ``search(..., nprobe=N)`` probes ``N`` lists (default: ``nprobe``);
     ``nprobe == nlist`` is exact. ``adaptive_ratio > 0`` probes fewer lists for
     easy queries (Phase 5). ``fp16_storage=True`` (CUDA) halves list memory.
+    ``gpu_cache_bytes > 0`` (CUDA, Phase 4) keeps all lists in pinned host
+    memory and caches at most that many bytes of lists on the GPU
+    (``cache_policy``: "lru", "gdsf" or "static" with ``warm_cache``).
 
     >>> import numpy as np, warpindex
     >>> x = np.random.rand(20000, 64).astype(np.float32)
@@ -64,12 +81,14 @@ class IVFFlatIndex(_IvfMixin):
 
     def __init__(self, dimension: int, metric: str = "l2", device: str = "cpu", *, nlist: int = 1024,
                  nprobe: int = 16, kmeans_iters: int = 20, seed: int = 1234, max_train_points: int = 256 * 1024,
-                 max_workspace_bytes: int = 1 << 30, fp16_storage: bool = False) -> None:
+                 max_workspace_bytes: int = 1 << 30, fp16_storage: bool = False, gpu_cache_bytes: int = 0,
+                 cache_policy: str = "lru") -> None:
         native = _native.require()
         dimension = _check_int("dimension", dimension, 1)
         self._index = native.NativeIVFFlatIndex(dimension, str(metric), str(device), int(nlist), int(nprobe),
                                                 int(kmeans_iters), int(seed), int(max_train_points),
-                                                int(max_workspace_bytes), bool(fp16_storage))
+                                                int(max_workspace_bytes), bool(fp16_storage), int(gpu_cache_bytes),
+                                                str(cache_policy))
         self.last_timings = None
 
     def set_centroids(self, centroids) -> None:
@@ -88,12 +107,12 @@ class IVFPQIndex(_IvfMixin):
     def __init__(self, dimension: int, metric: str = "l2", device: str = "cpu", *, nlist: int = 1024,
                  nprobe: int = 16, m: int = 16, kmeans_iters: int = 20, pq_iters: int = 20, seed: int = 1234,
                  max_train_points: int = 256 * 1024, keep_raw: bool = False,
-                 max_workspace_bytes: int = 1 << 30) -> None:
+                 max_workspace_bytes: int = 1 << 30, rerank_on_gpu: bool = True) -> None:
         native = _native.require()
         dimension = _check_int("dimension", dimension, 1)
         self._index = native.NativeIVFPQIndex(dimension, str(metric), str(device), int(nlist), int(nprobe), int(m),
                                               int(kmeans_iters), int(pq_iters), int(seed), int(max_train_points),
-                                              bool(keep_raw), int(max_workspace_bytes))
+                                              bool(keep_raw), int(max_workspace_bytes), bool(rerank_on_gpu))
         self.last_timings = None
 
     @property

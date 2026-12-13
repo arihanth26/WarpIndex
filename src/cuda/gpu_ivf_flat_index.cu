@@ -2,12 +2,21 @@
 //
 // GPU IVF-Flat index. See gpu_ivf_flat_index.hpp for the design.
 //
-// STATUS: compiles in CI; GPU correctness pending (campaign jobs).
+// Two storage modes:
+//   * resident (gpu_cache_bytes == 0): all lists on the GPU (FP32 or FP16);
+//   * GPU list cache (Phase 4, gpu_cache_bytes > 0): lists in pinned host
+//     memory, a fixed arena of `slots` list slots on the GPU; each search is
+//     split into query chunks whose probed lists fit the arena, missing lists
+//     are copied in (evicting by LRU, GDSF or LRU around a pinned static set).
+// The scan kernel addresses lists through per-list (begin, length) tables, so
+// both modes share it.
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <numeric>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -49,10 +58,11 @@ __device__ __forceinline__ float load_elem(const std::uint16_t* p, std::int64_t 
 template <Metric M, typename T>
 __global__ void __launch_bounds__(kScanThreads)
     ivf_scan_kernel(const T* __restrict__ vecs, const float* __restrict__ norms,
-                    const std::int64_t* __restrict__ offsets, const std::int32_t* __restrict__ list_ranks,
-                    const float* __restrict__ queries, const float* __restrict__ qnorms,
-                    const std::int32_t* __restrict__ probes, std::int64_t nprobe, std::int64_t d,
-                    std::int64_t max_list, const std::int32_t* __restrict__ labels, std::uint64_t mask,
+                    const std::int64_t* __restrict__ list_beg, const std::int32_t* __restrict__ list_len,
+                    const std::int32_t* __restrict__ list_ranks, const float* __restrict__ queries,
+                    const float* __restrict__ qnorms, const std::int32_t* __restrict__ probes,
+                    std::int64_t nprobe, std::int64_t d, std::int64_t max_list,
+                    const std::int32_t* __restrict__ labels, std::uint64_t mask,
                     const std::int32_t* __restrict__ counts, float* __restrict__ out_k,
                     std::int32_t* __restrict__ out_r) {
   constexpr bool kHigher = M != Metric::kL2;
@@ -67,7 +77,7 @@ __global__ void __launch_bounds__(kScanThreads)
     return;
   }
   const std::int32_t list = probes[q * nprobe + p];
-  const std::int64_t beg = offsets[list], len = offsets[list + 1] - offsets[list];
+  const std::int64_t beg = list_beg[list], len = list_len[list];
   const float* qv = queries + q * d;
   const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
 
@@ -118,6 +128,38 @@ IndexConfig coarse_config(const IndexConfig& c) {
   return cc;
 }
 
+// Pinned host array (GPU list cache staging).
+template <typename T>
+struct Pinned {
+  T* ptr = nullptr;
+  std::size_t n = 0;
+  Pinned() = default;
+  explicit Pinned(std::size_t count) : n(count) {
+    if (n)
+      WARPINDEX_CUDA_CHECK(
+          cudaHostAlloc(reinterpret_cast<void**>(&ptr), n * sizeof(T), cudaHostAllocDefault));
+  }
+  ~Pinned() {
+    if (ptr) (void)cudaFreeHost(ptr);
+  }
+  Pinned(Pinned&& o) noexcept : ptr(o.ptr), n(o.n) {
+    o.ptr = nullptr;
+    o.n = 0;
+  }
+  Pinned& operator=(Pinned&& o) noexcept {
+    if (this != &o) {
+      if (ptr) (void)cudaFreeHost(ptr);
+      ptr = o.ptr;
+      n = o.n;
+      o.ptr = nullptr;
+      o.n = 0;
+    }
+    return *this;
+  }
+  Pinned(const Pinned&) = delete;
+  Pinned& operator=(const Pinned&) = delete;
+};
+
 }  // namespace
 
 // labels[i] = nearest centroid (ties -> smaller index), computed on the GPU in batches.
@@ -151,20 +193,42 @@ struct GpuIvfFlatIndex::Impl {
   HostVectorStore store;                 // host copy of all vectors + IDs (insertion order)
   std::vector<std::int32_t> list_of;     // list of each stored row
   ::warpindex::detail::LabelTable labels;
-  std::vector<std::size_t> list_rows;  // list position -> store row
-  std::vector<std::size_t> sizes;      // vectors per list
-  DeviceBuffer<float> vecs, norms;     // list order (vecs empty when FP16)
-  DeviceBuffer<std::uint16_t> vecs16;  // list order, FP16 bits
-  DeviceBuffer<std::int64_t> offsets;  // nlist + 1
+  std::vector<std::size_t> list_rows;   // list position -> store row
+  std::vector<std::size_t> sizes;       // vectors per list
+  std::vector<std::int64_t> h_offsets;  // nlist + 1 (list positions)
+  DeviceBuffer<float> vecs, norms;      // list order (resident mode; vecs empty when FP16)
+  DeviceBuffer<std::uint16_t> vecs16;   // list order, FP16 bits (resident mode)
+  DeviceBuffer<std::int64_t> list_beg;  // nlist: start row of each list (resident or arena)
+  DeviceBuffer<std::int32_t> list_len;  // nlist
   DeviceBuffer<std::int32_t> list_ranks;
   DeviceBuffer<idx_t> ids_by_rank;
   DeviceBuffer<std::int32_t> list_labels;
   bool labels_dirty = true;
   std::int64_t max_list = 0;
 
+  // ---- GPU list cache (gpu_cache_bytes > 0) ----
+  bool cached() const noexcept { return ivf.gpu_cache_bytes > 0; }
+  Pinned<float> h_vecs, h_norms;  // list order, pinned
+  Pinned<std::int32_t> h_ranks;
+  std::size_t slots = 0;
+  DeviceBuffer<float> a_vecs, a_norms;  // arena: slots x max_list rows
+  DeviceBuffer<std::int32_t> a_ranks;
+  std::vector<std::int32_t> slot_of, list_in_slot;
+  std::vector<std::uint64_t> last_use;
+  std::vector<double> freq, prio;
+  std::vector<char> pinned;
+  std::size_t pinned_count = 0;
+  double clock = 0.0;
+  std::uint64_t tick = 0;
+  std::vector<std::int64_t> h_beg;
+  IvfCacheStats cstats;
+
   std::size_t d() const noexcept { return config.dimension; }
   bool cosine() const noexcept { return config.metric == Metric::kCosine; }
   void rebuild();
+  void setup_cache();
+  void load_list(std::int32_t list, std::int32_t slot, cudaStream_t s);
+  std::int32_t victim_slot(const std::vector<char>& needed) const;
   void upload_labels();
   void install_centroids(std::vector<float> c);
   void add_rows(MatrixView v, const std::vector<idx_t>& ids);
@@ -178,44 +242,134 @@ void GpuIvfFlatIndex::Impl::rebuild() {
   std::vector<float> lv(n * d());
   for (std::size_t i = 0; i < n; ++i)
     std::copy(store.row(L.order[i]), store.row(L.order[i]) + d(), lv.begin() + i * d());
-  DeviceBuffer<float> nv(ivf.fp16_storage ? 0 : n * d(), dev), nn(cosine() ? n : 0, dev);
-  DeviceBuffer<std::uint16_t> nv16(ivf.fp16_storage ? n * d() : 0, dev);
-  DeviceBuffer<std::int64_t> no(nlist + 1, dev);
-  DeviceBuffer<std::int32_t> nr(n, dev);
-  DeviceBuffer<idx_t> ni(n, dev);
-  std::vector<std::uint16_t> lv16;
-  if (ivf.fp16_storage) {
-    lv16.resize(lv.size());
-    for (std::size_t i = 0; i < lv.size(); ++i) {
-      lv16[i] = float_to_half_bits(lv[i]);
-      lv[i] = half_bits_to_float(lv16[i]);  // norms of the stored (rounded) vectors
+  std::vector<float> ln;
+  if (cosine()) {
+    ln.resize(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      double nn = 0.0;
+      for (std::size_t j = 0; j < d(); ++j) nn += static_cast<double>(lv[i * d() + j]) * lv[i * d() + j];
+      ln[i] = static_cast<float>(std::sqrt(nn));
     }
-    nv16.copy_from_host(lv16.data(), lv16.size(), 0, s);
-  } else {
-    nv.copy_from_host(lv.data(), lv.size(), 0, s);
   }
-  no.copy_from_host(L.offsets.data(), L.offsets.size(), 0, s);
-  nr.copy_from_host(L.rank_at_pos.data(), n, 0, s);
+  std::vector<std::int32_t> lens(nlist);
+  for (std::size_t l = 0; l < nlist; ++l) lens[l] = static_cast<std::int32_t>(L.sizes[l]);
+  DeviceBuffer<std::int32_t> nlen(nlist, dev), nr(cached() ? 0 : n, dev);
+  DeviceBuffer<idx_t> ni(n, dev);
+  nlen.copy_from_host(lens.data(), nlist, 0, s);
   ni.copy_from_host(L.ids_by_rank.data(), n, 0, s);
-  DeviceBuffer<float> tmp;
-  if (cosine() && n) {
-    // Norms from FP32 copies of the stored values (exactly what the kernel reads).
-    tmp = DeviceBuffer<float>(n * d(), dev);
-    tmp.copy_from_host(lv.data(), lv.size(), 0, s);
-    launch_row_norms(tmp.data(), static_cast<std::int64_t>(n), static_cast<std::int64_t>(d()), nn.data(),
-                     launch, s);
+  if (!cached()) {
+    DeviceBuffer<float> nv(ivf.fp16_storage ? 0 : n * d(), dev), nn(cosine() ? n : 0, dev);
+    DeviceBuffer<std::uint16_t> nv16(ivf.fp16_storage ? n * d() : 0, dev);
+    DeviceBuffer<std::int64_t> nb(nlist, dev);
+    std::vector<std::uint16_t> lv16;
+    if (ivf.fp16_storage) {
+      lv16.resize(lv.size());
+      for (std::size_t i = 0; i < lv.size(); ++i) {
+        lv16[i] = float_to_half_bits(lv[i]);
+        lv[i] = half_bits_to_float(lv16[i]);  // norms of the stored (rounded) vectors
+      }
+      nv16.copy_from_host(lv16.data(), lv16.size(), 0, s);
+      if (cosine()) {
+        for (std::size_t i = 0; i < n; ++i) {
+          double nn2 = 0.0;
+          for (std::size_t j = 0; j < d(); ++j) nn2 += static_cast<double>(lv[i * d() + j]) * lv[i * d() + j];
+          ln[i] = static_cast<float>(std::sqrt(nn2));
+        }
+      }
+    } else {
+      nv.copy_from_host(lv.data(), lv.size(), 0, s);
+    }
+    if (cosine()) nn.copy_from_host(ln.data(), n, 0, s);
+    nb.copy_from_host(L.offsets.data(), nlist, 0, s);
+    nr.copy_from_host(L.rank_at_pos.data(), n, 0, s);
+    stream.synchronize();  // host staging vectors must outlive the copies
+    vecs = std::move(nv);
+    vecs16 = std::move(nv16);
+    norms = std::move(nn);
+    list_beg = std::move(nb);
+    list_ranks = std::move(nr);
+  } else {
+    stream.synchronize();
+    Pinned<float> hv(n * d()), hn(cosine() ? n : 0);
+    Pinned<std::int32_t> hr(n);
+    std::copy(lv.begin(), lv.end(), hv.ptr);
+    if (cosine()) std::copy(ln.begin(), ln.end(), hn.ptr);
+    std::copy(L.rank_at_pos.begin(), L.rank_at_pos.end(), hr.ptr);
+    h_vecs = std::move(hv);
+    h_norms = std::move(hn);
+    h_ranks = std::move(hr);
   }
-  stream.synchronize();  // host staging vectors must outlive the copies
-  vecs = std::move(nv);
-  vecs16 = std::move(nv16);
-  norms = std::move(nn);
-  offsets = std::move(no);
-  list_ranks = std::move(nr);
+  list_len = std::move(nlen);
   ids_by_rank = std::move(ni);
   list_rows = std::move(L.order);
   sizes = std::move(L.sizes);
+  h_offsets = std::move(L.offsets);
   max_list = L.max_list;
   labels_dirty = true;
+  if (cached()) setup_cache();
+}
+
+void GpuIvfFlatIndex::Impl::setup_cache() {
+  const std::size_t nlist = ivf.nlist;
+  const std::size_t row_bytes = d() * sizeof(float) + sizeof(std::int32_t) + (cosine() ? sizeof(float) : 0);
+  const std::size_t slot_bytes = std::max<std::int64_t>(max_list, 1) * row_bytes;
+  slots = std::min(nlist, ivf.gpu_cache_bytes / slot_bytes);
+  if (slots == 0) {
+    throw ResourceLimitExceeded("GPU list cache: gpu_cache_bytes is smaller than one list slot (" +
+                                std::to_string(slot_bytes) + " bytes)");
+  }
+  const std::size_t rows = slots * static_cast<std::size_t>(std::max<std::int64_t>(max_list, 1));
+  a_vecs = DeviceBuffer<float>(rows * d(), dev);
+  a_norms = DeviceBuffer<float>(cosine() ? rows : 0, dev);
+  a_ranks = DeviceBuffer<std::int32_t>(rows, dev);
+  list_beg = DeviceBuffer<std::int64_t>(nlist, dev);
+  slot_of.assign(nlist, -1);
+  list_in_slot.assign(slots, -1);
+  last_use.assign(nlist, 0);
+  freq.assign(nlist, 0.0);
+  prio.assign(nlist, 0.0);
+  pinned.assign(nlist, 0);
+  pinned_count = 0;
+  clock = 0.0;
+  h_beg.assign(nlist, 0);
+  cstats = IvfCacheStats{};
+  cstats.slots = slots;
+}
+
+void GpuIvfFlatIndex::Impl::load_list(std::int32_t list, std::int32_t slot, cudaStream_t s) {
+  const auto l = static_cast<std::size_t>(list);
+  const std::size_t beg = static_cast<std::size_t>(h_offsets[l]), len = sizes[l];
+  const std::size_t dst = static_cast<std::size_t>(slot) * static_cast<std::size_t>(max_list);
+  if (list_in_slot[slot] >= 0) slot_of[static_cast<std::size_t>(list_in_slot[slot])] = -1;
+  list_in_slot[slot] = list;
+  slot_of[l] = slot;
+  h_beg[l] = static_cast<std::int64_t>(dst);
+  if (len == 0) return;
+  a_vecs.copy_from_host(h_vecs.ptr + beg * d(), len * d(), dst * d(), s);
+  a_ranks.copy_from_host(h_ranks.ptr + beg, len, dst, s);
+  if (cosine()) a_norms.copy_from_host(h_norms.ptr + beg, len, dst, s);
+  cstats.bytes_h2d += len * (d() * sizeof(float) + sizeof(std::int32_t) + (cosine() ? sizeof(float) : 0));
+}
+
+// Free slot first; else the policy's victim among unneeded, unpinned lists.
+std::int32_t GpuIvfFlatIndex::Impl::victim_slot(const std::vector<char>& needed) const {
+  std::int32_t best = -1;
+  for (std::size_t sl = 0; sl < slots; ++sl) {
+    const std::int32_t l = list_in_slot[sl];
+    if (l < 0) return static_cast<std::int32_t>(sl);
+    const auto ul = static_cast<std::size_t>(l);
+    if (needed[ul] || pinned[ul]) continue;
+    if (best < 0) {
+      best = static_cast<std::int32_t>(sl);
+      continue;
+    }
+    const auto bl = static_cast<std::size_t>(list_in_slot[static_cast<std::size_t>(best)]);
+    const bool better = ivf.cache_policy == "gdsf"
+                            ? (prio[ul] < prio[bl] || (prio[ul] == prio[bl] && ul < bl))
+                            : (last_use[ul] < last_use[bl]);
+    if (better) best = static_cast<std::int32_t>(sl);
+  }
+  return best;
 }
 
 void GpuIvfFlatIndex::Impl::upload_labels() {
@@ -375,13 +529,75 @@ void GpuIvfFlatIndex::reset() {
   im.vecs.release();
   im.vecs16.release();
   im.norms.release();
-  im.offsets.release();
+  im.list_beg.release();
+  im.list_len.release();
   im.list_ranks.release();
   im.ids_by_rank.release();
   im.list_labels.release();
+  im.a_vecs.release();
+  im.a_norms.release();
+  im.a_ranks.release();
+  im.h_vecs = Pinned<float>();
+  im.h_norms = Pinned<float>();
+  im.h_ranks = Pinned<std::int32_t>();
+  im.slots = 0;
   im.labels_dirty = true;
   im.sizes.assign(is_trained() ? im.ivf.nlist : 0, 0);
   im.max_list = 0;
+}
+
+void GpuIvfFlatIndex::warm_cache(MatrixView queries, std::size_t nprobe) {
+  Impl& im = *impl_;
+  if (!im.cached()) throw NotSupported("warm_cache needs gpu_cache_bytes > 0");
+  if (im.slots == 0) throw InvalidArgument("warm_cache: add vectors first");
+  const auto probes = probe_lists(queries, nprobe);
+  std::vector<double> f(im.ivf.nlist, 0.0);
+  for (std::int64_t l : probes) {
+    if (l >= 0) f[static_cast<std::size_t>(l)] += 1.0;
+  }
+  std::vector<std::size_t> order(im.ivf.nlist);
+  std::iota(order.begin(), order.end(), 0);
+  std::stable_sort(order.begin(), order.end(), [&f](std::size_t a, std::size_t b) { return f[a] > f[b]; });
+  const bool is_static = im.ivf.cache_policy == "static";
+  // Static keeps >= max(nprobe, slots / 4) slots evictable for misses.
+  const std::size_t reserve = is_static ? std::max(std::min(nprobe, im.slots), im.slots / 4) : 0;
+  const std::size_t take = std::min(im.slots - std::min(reserve, im.slots), order.size());
+  std::fill(im.pinned.begin(), im.pinned.end(), 0);
+  im.pinned_count = 0;
+  DeviceGuard guard(im.dev);
+  std::vector<char> none(im.ivf.nlist, 0);
+  for (std::size_t i = 0; i < (is_static ? take : std::min(im.slots, order.size())); ++i) {
+    const auto l = static_cast<std::int32_t>(order[i]);
+    if (f[order[i]] == 0.0) break;
+    if (im.slot_of[order[i]] < 0) {
+      const std::int32_t sl = im.victim_slot(none);
+      if (sl < 0) break;
+      im.load_list(l, sl, im.stream.get());
+    }
+    im.freq[order[i]] = f[order[i]];
+    im.prio[order[i]] = f[order[i]];
+    im.last_use[order[i]] = ++im.tick;
+    if (is_static) {
+      im.pinned[order[i]] = 1;
+      ++im.pinned_count;
+    }
+  }
+  im.stream.synchronize();
+}
+
+IvfCacheStats GpuIvfFlatIndex::cache_stats() const {
+  IvfCacheStats s = impl_->cstats;
+  s.slots = impl_->slots;
+  s.pinned = impl_->pinned_count;
+  s.resident = 0;
+  for (std::int32_t l : impl_->list_in_slot) s.resident += l >= 0;
+  return s;
+}
+
+void GpuIvfFlatIndex::reset_cache_stats() {
+  const std::size_t slots = impl_->cstats.slots;
+  impl_->cstats = IvfCacheStats{};
+  impl_->cstats.slots = slots;
 }
 
 SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& params) const {
@@ -401,20 +617,32 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
 
   const std::size_t nprobe =
       std::min(im.ivf.nlist, params.nprobe > 0 ? static_cast<std::size_t>(params.nprobe) : im.ivf.nprobe);
-  // Coarse step: best nprobe lists per query (ties -> smaller list index).
-  SearchParams cp;
-  cp.k = static_cast<std::int64_t>(nprobe);
-  const SearchResult coarse = im.coarse->search(queries, cp);
-  std::vector<std::int32_t> probes(nq * nprobe);
-  for (std::size_t i = 0; i < probes.size(); ++i) probes[i] = static_cast<std::int32_t>(coarse.ids[i]);
-  const bool adaptive = params.adaptive_ratio > 0.0;
-  std::vector<std::int32_t> counts(adaptive ? nq : 0);
-  for (std::size_t q = 0; q < counts.size(); ++q) {
-    counts[q] = static_cast<std::int32_t>(::warpindex::detail::adaptive_probe_count(
-        metric, coarse.scores.data() + q * nprobe, nprobe, params.adaptive_ratio));
-  }
+  // Coarse step: best candidate lists per query (ties -> smaller list index).
+  // Filtered searches examine more candidates and skip lists without allowed
+  // vectors (filter-aware probing, same rule as the CPU reference).
   const bool filtered = !im.labels.unfiltered(params.label_mask);
-  if (filtered) im.upload_labels();
+  if (filtered && im.cached()) throw NotSupported("the GPU list cache does not support filtered search yet");
+  const std::size_t ncand =
+      filtered ? ::warpindex::detail::filtered_candidates(nprobe, im.ivf.nlist) : nprobe;
+  SearchParams cp;
+  cp.k = static_cast<std::int64_t>(ncand);
+  const SearchResult coarse = im.coarse->search(queries, cp);
+  ::warpindex::detail::ListLabelHist hist;
+  if (filtered) {
+    hist.reset(im.ivf.nlist);
+    for (std::size_t r = 0; r < im.list_of.size(); ++r) {
+      hist.add(static_cast<std::size_t>(im.list_of[r]), im.labels.label(r));
+    }
+    im.upload_labels();
+  }
+  const bool adaptive = params.adaptive_ratio > 0.0 || filtered;  // variable probe counts
+  std::vector<std::int32_t> probes(nq * nprobe, 0);
+  std::vector<std::int32_t> counts(nq, static_cast<std::int32_t>(nprobe));
+  for (std::size_t q = 0; q < nq; ++q) {
+    counts[q] = static_cast<std::int32_t>(::warpindex::detail::select_probes(
+        metric, coarse.scores.data() + q * ncand, coarse.ids.data() + q * ncand, ncand, nprobe,
+        params.adaptive_ratio, filtered ? &hist : nullptr, params.label_mask, probes.data() + q * nprobe));
+  }
 
   DeviceGuard guard(im.dev);
   cudaStream_t s = im.stream.get();
@@ -436,11 +664,63 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
   DeviceBuffer<idx_t> d_out_i(tile * k, im.dev);
   const std::int32_t* lbl = filtered ? im.list_labels.data() : nullptr;
 
+  // Query chunks: up to `tile` queries; with the GPU cache, also as many as
+  // keep the chunk's (unpinned) lists within the evictable slots.
+  std::vector<char> needed(im.cached() ? im.ivf.nlist : 0, 0);
+  const std::size_t evictable = im.cached() ? im.slots - im.pinned_count : 0;
+
   const bool timed = params.collect_timings;
   CudaEvent e0, e1, e2, e3, e4;
   if (timed) result.timings = SearchTimings{0.0, 0.0, 0.0, 0.0, 0};
-  for (std::size_t q0 = 0; q0 < nq; q0 += tile) {
-    const std::size_t rows = std::min(tile, nq - q0);
+  for (std::size_t q0 = 0; q0 < nq;) {
+    std::size_t rows = std::min(tile, nq - q0);
+    if (im.cached()) {
+      std::fill(needed.begin(), needed.end(), 0);
+      std::size_t unpinned = 0, r = 0;
+      for (; r < rows; ++r) {
+        std::size_t add = 0;
+        const std::size_t qq = q0 + r;
+        for (std::int32_t p = 0; p < counts[qq]; ++p) {
+          const auto l = static_cast<std::size_t>(probes[qq * nprobe + static_cast<std::size_t>(p)]);
+          if (!needed[l] && !im.pinned[l]) ++add;
+        }
+        if (unpinned + add > evictable) break;
+        for (std::int32_t p = 0; p < counts[qq]; ++p) {
+          const auto l = static_cast<std::size_t>(probes[qq * nprobe + static_cast<std::size_t>(p)]);
+          if (!needed[l] && !im.pinned[l]) ++unpinned;
+          needed[l] = 1;
+        }
+      }
+      if (r == 0) {
+        throw ResourceLimitExceeded("GPU list cache: one query probes more lists than the cache can hold (" +
+                                    std::to_string(evictable) + " evictable slots); raise gpu_cache_bytes");
+      }
+      rows = r;
+      // Make every needed list resident (copies run in order on stream s).
+      for (std::size_t l = 0; l < im.ivf.nlist; ++l) {
+        if (!needed[l]) continue;
+        if (im.slot_of[l] >= 0) {
+          ++im.cstats.hits;
+        } else {
+          ++im.cstats.misses;
+          const std::int32_t sl = im.victim_slot(needed);
+          if (sl < 0) throw Error("GPU list cache: no evictable slot (internal error)");
+          if (im.list_in_slot[static_cast<std::size_t>(sl)] >= 0 && im.ivf.cache_policy == "gdsf") {
+            im.clock = std::max(
+                im.clock, im.prio[static_cast<std::size_t>(im.list_in_slot[static_cast<std::size_t>(sl)])]);
+          }
+          im.load_list(static_cast<std::int32_t>(l), sl, s);
+        }
+        im.freq[l] += 1.0;
+        im.last_use[l] = ++im.tick;
+        // GDSF: priority = clock + freq * cost / size, cost = size / bw + latency
+        // (latency expressed as 256 KB of bandwidth, i.e. about 10 us at 25 GB/s).
+        const double sz = static_cast<double>(std::max<std::size_t>(im.sizes[l], 1) * d * sizeof(float));
+        im.prio[l] = im.clock + im.freq[l] * (1.0 + 262144.0 / sz);
+      }
+      im.list_beg.copy_from_host(im.h_beg.data(), im.ivf.nlist, 0, s);
+      ++im.cstats.chunks;
+    }
     if (timed) e0.record(s);
     d_q.copy_from_host(queries.row(q0), rows * d, 0, s);
     d_probes.copy_from_host(probes.data() + q0 * nprobe, rows * nprobe, 0, s);
@@ -455,15 +735,18 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
     const auto dd = static_cast<std::int64_t>(d);
     const std::int32_t* cnt = adaptive ? d_counts.data() : nullptr;
     const float* qn = im.cosine() ? d_qn.data() : nullptr;
-    const float* bn = im.cosine() ? im.norms.data() : nullptr;
+    const float* bn = im.cosine() ? (im.cached() ? im.a_norms.data() : im.norms.data()) : nullptr;
+    const std::int32_t* ranks = im.cached() ? im.a_ranks.data() : im.list_ranks.data();
     auto launch_scan = [&](auto metric_tag, const auto* vec_ptr) {
       constexpr Metric MM = decltype(metric_tag)::value;
       ivf_scan_kernel<MM><<<grid, kScanThreads, 0, s>>>(
-          vec_ptr, bn, im.offsets.data(), im.list_ranks.data(), d_q.data(), qn, d_probes.data(), np, dd,
+          vec_ptr, bn, im.list_beg.data(), im.list_len.data(), ranks, d_q.data(), qn, d_probes.data(), np, dd,
           im.max_list, lbl, params.label_mask, cnt, d_ka.data(), d_ra.data());
     };
     auto by_storage = [&](auto metric_tag) {
-      if (im.ivf.fp16_storage) {
+      if (im.cached()) {
+        launch_scan(metric_tag, im.a_vecs.data());
+      } else if (im.ivf.fp16_storage) {
         launch_scan(metric_tag, im.vecs16.data());
       } else {
         launch_scan(metric_tag, im.vecs.data());
@@ -488,15 +771,19 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
     if (timed) e3.record(s);
     d_out_s.copy_to_host(result.scores.data() + q0 * k, rows * k, 0, s);
     d_out_i.copy_to_host(result.ids.data() + q0 * k, rows * k, 0, s);
-    if (timed) {
-      e4.record(s);
+    if (timed || im.cached()) {
+      // The cache's host tables (h_beg) and probe arrays are reused next chunk.
+      if (timed) e4.record(s);
       im.stream.synchronize();
+    }
+    if (timed) {
       result.timings.h2d_ms += CudaEvent::elapsed_ms(e0, e1);
       result.timings.distance_ms += CudaEvent::elapsed_ms(e1, e2);
       result.timings.topk_ms += CudaEvent::elapsed_ms(e2, e3);
       result.timings.d2h_ms += CudaEvent::elapsed_ms(e3, e4);
       result.timings.num_tiles += 1;
     }
+    q0 += rows;
   }
   im.stream.synchronize();
   return result;
@@ -510,9 +797,11 @@ IndexStats GpuIvfFlatIndex::stats() const {
   st.metric = metric();
   st.device = device();
   st.host_bytes = im.store.memory_bytes() + im.list_of.size() * sizeof(std::int32_t) +
-                  im.labels.memory_bytes() + im.cents.size() * sizeof(float);
-  st.device_bytes = im.vecs.bytes() + im.vecs16.bytes() + im.norms.bytes() + im.offsets.bytes() +
-                    im.list_ranks.bytes() + im.ids_by_rank.bytes() + im.list_labels.bytes() +
+                  im.labels.memory_bytes() + im.cents.size() * sizeof(float) + im.h_vecs.n * sizeof(float) +
+                  im.h_norms.n * sizeof(float) + im.h_ranks.n * sizeof(std::int32_t);
+  st.device_bytes = im.vecs.bytes() + im.vecs16.bytes() + im.norms.bytes() + im.list_beg.bytes() +
+                    im.list_len.bytes() + im.list_ranks.bytes() + im.ids_by_rank.bytes() +
+                    im.list_labels.bytes() + im.a_vecs.bytes() + im.a_norms.bytes() + im.a_ranks.bytes() +
                     (im.coarse ? im.coarse->stats().device_bytes : 0);
   return st;
 }

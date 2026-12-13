@@ -51,6 +51,9 @@ class GpuIvfFlatIndex final : public IvfIndex {
   void set_nprobe(std::size_t nprobe) override;
   void set_centroids(const std::vector<float>& centroids) override;
   std::vector<std::int64_t> probe_lists(MatrixView queries, std::size_t nprobe) const override;
+  void warm_cache(MatrixView queries, std::size_t nprobe) override;
+  IvfCacheStats cache_stats() const override;
+  void reset_cache_stats() override;
   void set_labels(IdView ids, const std::int32_t* labels) override;
   std::size_t remove_ids(IdView ids) override;
   void export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,

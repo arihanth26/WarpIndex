@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "warpindex/config.hpp"
@@ -44,8 +45,28 @@ struct IvfConfig {
   /// Scores then carry FP16 rounding error (~1e-3 relative); the CPU
   /// reference ignores this flag.
   bool fp16_storage = false;
+  /// Phase 4 GPU list cache (GPU IVF-Flat only). 0 = every list resident on
+  /// the GPU. > 0: all lists live in pinned host memory and at most this many
+  /// bytes of lists are cached on the GPU; each search copies missing lists
+  /// in (one fixed-size slot of max-list-length rows per list).
+  std::size_t gpu_cache_bytes = 0;
+  /// Eviction policy for the GPU list cache: "lru", "gdsf" (cost-aware
+  /// GreedyDual-Size-Frequency) or "static" (lists pinned by warm_cache(),
+  /// the remaining slots LRU).
+  std::string cache_policy = "lru";
 
   void validate() const;  ///< Throws InvalidArgument.
+};
+
+/// Counters of the GPU list cache (IvfConfig::gpu_cache_bytes > 0).
+struct IvfCacheStats {
+  std::size_t slots = 0;      ///< lists the GPU cache can hold
+  std::size_t resident = 0;   ///< lists currently cached
+  std::size_t pinned = 0;     ///< lists pinned by warm_cache() ("static")
+  std::size_t hits = 0;       ///< probed lists found on the GPU
+  std::size_t misses = 0;     ///< probed lists copied in
+  std::size_t bytes_h2d = 0;  ///< list bytes copied host -> GPU
+  std::size_t chunks = 0;     ///< query chunks (each chunk's lists fit the cache)
 };
 
 /// An IVF index: an Index that must be trained before vectors are added.
@@ -69,6 +90,16 @@ class IvfIndex : public Index {
   /// The `nprobe` best lists per query (nq x nprobe, best first; ties ->
   /// smaller list index). Used for probe-trace studies (Phase 4 caching).
   virtual std::vector<std::int64_t> probe_lists(MatrixView queries, std::size_t nprobe) const = 0;
+
+  /// GPU list cache only: preloads (lru/gdsf) or pins (static) the lists these
+  /// warm-up queries probe most often.
+  virtual void warm_cache(MatrixView queries, std::size_t nprobe) {
+    (void)queries;
+    (void)nprobe;
+    throw NotSupported("warm_cache needs a GPU IVF-Flat index with gpu_cache_bytes > 0");
+  }
+  virtual IvfCacheStats cache_stats() const { return {}; }
+  virtual void reset_cache_stats() {}
 };
 
 /// CPU reference implementation (the IVF correctness oracle): double-precision

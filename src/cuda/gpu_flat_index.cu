@@ -42,6 +42,8 @@ int checked_device_count() {
 }
 }  // namespace
 
+constexpr std::size_t kAutoFusedMinQueries = 128;
+
 struct GpuFlatIndex::Impl {
   explicit Impl(const IndexConfig& c) : config(c), dev(c.device.ordinal), stream(c.device.ordinal) {
     launch.block_size = c.cuda_block_size;
@@ -74,15 +76,17 @@ struct GpuFlatIndex::Impl {
   enum class Path { kSort, kBitonic, kFused };
   std::size_t plan_tile(std::size_t nq, std::size_t k, Path path) const;
   // Resolves the configured algorithm for this k (see TopKAlgorithm docs).
-  Path path_for(std::size_t k) const noexcept {
+  // nq: queries in the search call (0 = unknown, e.g. planning queries).
+  Path path_for(std::size_t k, std::size_t nq = 0) const noexcept {
     const TopKAlgorithm alg = config.topk_algorithm;
     const auto kk = static_cast<std::int64_t>(k);
     if (alg == TopKAlgorithm::kSort) return Path::kSort;
-    // kAuto prefers bitonic: on H100 the fused kernel measured slower (about
-    // 3.6 vs 2.9 ms per 32-query batch at n = 1e6, 30% occupancy), see
-    // docs/experiments/PHASE1_STEP3_PROFILE_H100.md. kFused stays available.
-    if (alg == TopKAlgorithm::kFused && config.distance_kernel == DistanceKernel::kTiled &&
-        fused_topk_supported(kk)) {
+    // kAuto is batch-size aware. Measured on H100 (n = 1e6, d = 128, k = 10,
+    // docs/experiments/RESULTS_2026-12.md): fused is slower than bitonic below
+    // 128 queries per call (low occupancy) and 4-6% faster from 128 up.
+    const bool fusable = config.distance_kernel == DistanceKernel::kTiled && fused_topk_supported(kk);
+    if (fusable &&
+        (alg == TopKAlgorithm::kFused || (alg == TopKAlgorithm::kAuto && nq >= kAutoFusedMinQueries))) {
       return Path::kFused;
     }
     return bitonic_topk_supported(kk) ? Path::kBitonic : Path::kSort;
@@ -326,7 +330,7 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
   // Phase 6: filtering needs the score row, so the fused path falls back to bitonic.
   const bool filtered = !im.labels.unfiltered(params.label_mask);
   if (filtered) im.upload_labels();
-  Impl::Path path = im.path_for(k);
+  Impl::Path path = im.path_for(k, nq);
   if (filtered && path == Impl::Path::kFused) path = Impl::Path::kBitonic;
   const std::size_t tile = im.plan_tile(nq, k, path);
 

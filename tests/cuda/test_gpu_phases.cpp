@@ -229,6 +229,105 @@ WI_TEST(replication_and_persistence_on_gpu) {
   WI_CHECK(bw > 1.0);
 }
 
+WI_TEST(gpu_list_cache_equals_resident) {
+  require_gpu();
+  const std::size_t n = 30000, d = 32;
+  const auto x = wi::clustered(n, d, 60, 41);
+  const auto q = wi::clustered(300, d, 60, 42);
+  for (Metric m : {Metric::kL2, Metric::kCosine}) {
+    IvfConfig v;
+    v.nlist = 64;
+    v.kmeans_iters = 5;
+    auto resident = make_ivf_flat_index(cfg(d, m, Device::cuda(0)), v);
+    resident->train(wi::view(x, d));
+    resident->add(wi::view(x, d));
+    const auto want = resident->search(wi::view(q, d), wi::sp(10, 8));
+    const std::size_t total = n * d * 4;
+    for (const char* policy : {"lru", "gdsf", "static"}) {
+      for (double frac : {0.2, 0.5}) {
+        IvfConfig c = v;
+        c.gpu_cache_bytes = static_cast<std::size_t>(frac * static_cast<double>(total));
+        c.cache_policy = policy;
+        auto cached = make_ivf_flat_index(cfg(d, m, Device::cuda(0)), c);
+        cached->set_centroids(resident->centroids());
+        cached->add(wi::view(x, d));
+        cached->warm_cache(MatrixView{q.data(), 50, d}, 8);
+        cached->reset_cache_stats();
+        const auto got = cached->search(wi::view(q, d), wi::sp(10, 8));
+        WI_CHECK(got.ids == want.ids);
+        WI_CHECK(got.scores == want.scores);
+        const auto st = cached->cache_stats();
+        std::printf("cache %s frac %.1f: slots %zu hits %zu misses %zu chunks %zu bytes %zu\n", policy, frac,
+                    st.slots, st.hits, st.misses, st.chunks, st.bytes_h2d);
+        WI_CHECK(st.slots > 0 && st.slots < 64);
+        WI_CHECK(st.hits + st.misses > 0);
+        WI_CHECK(st.chunks >= 1);
+      }
+    }
+    // A cache smaller than one query's probes is reported, not silently wrong.
+    IvfConfig tiny = v;
+    tiny.gpu_cache_bytes = total / 64;
+    auto t = make_ivf_flat_index(cfg(d, m, Device::cuda(0)), tiny);
+    t->set_centroids(resident->centroids());
+    t->add(wi::view(x, d));
+    WI_CHECK_THROWS_AS(t->search(wi::view(q, d), wi::sp(10, 32)), ResourceLimitExceeded);
+  }
+}
+
+WI_TEST(gpu_filter_aware_ivf_matches_cpu) {
+  require_gpu();
+  Data D;
+  IvfConfig v;
+  v.nlist = 40;
+  v.kmeans_iters = 4;
+  auto gpu = make_ivf_flat_index(cfg(D.d, Metric::kL2, Device::cuda(0)), v);
+  gpu->train(wi::view(D.x, D.d));
+  D.fill(*gpu);
+  auto cpu = make_ivf_flat_index(cfg(D.d, Metric::kL2, Device::cpu()), v);
+  cpu->set_centroids(gpu->centroids());
+  D.fill(*cpu);
+  for (std::uint64_t mask : {std::uint64_t{0b1}, std::uint64_t{0b10010}}) {
+    const auto a = gpu->search(wi::view(D.q, D.d), wi::sp(10, 4, mask));
+    const auto b = cpu->search(wi::view(D.q, D.d), wi::sp(10, 4, mask));
+    // Same probing rule; FP32 (GPU) vs FP64 (CPU) can flip near-tied lists.
+    const double overlap = wi::recall(a, b);
+    std::printf("filter-aware overlap (mask %llu): %.4f\n", static_cast<unsigned long long>(mask), overlap);
+    WI_CHECK(overlap >= 0.97);
+    for (idx_t id : a.ids) WI_CHECK(id == kInvalidId || ((mask >> ((id - 3) / 7 % 5)) & 1u));
+  }
+}
+
+WI_TEST(gpu_rerank_matches_host_rerank) {
+  require_gpu();
+  const std::size_t n = 20000, d = 64;
+  const auto x = wi::clustered(n, d, 80, 51);
+  const auto q = wi::clustered(40, d, 80, 52);
+  for (Metric m : {Metric::kL2, Metric::kCosine, Metric::kInnerProduct}) {
+    IvfPqConfig p;
+    p.ivf.nlist = 64;
+    p.ivf.kmeans_iters = 5;
+    p.m = 16;
+    p.pq_iters = 5;
+    p.keep_raw = true;
+    auto g = make_ivf_pq_index(cfg(d, m, Device::cuda(0)), p);
+    g->train(wi::view(x, d));
+    g->add(wi::view(x, d));
+    const std::string path = wi::temp_path("rr.widx");
+    save_index(*g, path);
+    auto host = load_index(path, "cpu");  // same codebooks/codes; reranks on the host
+    std::remove(path.c_str());
+    SearchParams sp = wi::sp(10, 16);
+    sp.rerank = 8;
+    const auto a = g->search(wi::view(q, d), sp);
+    const auto b = host->search(wi::view(q, d), sp);
+    const double overlap = wi::recall(a, b);
+    std::printf("gpu vs host rerank overlap (metric %d): %.4f\n", static_cast<int>(m), overlap);
+    WI_CHECK(overlap >= 0.97);
+    WI_CHECK_EQ(a.k, std::size_t{10});
+    WI_CHECK(g->stats().device_bytes >= n * d * 4);  // raw vectors on the GPU
+  }
+}
+
 int main(int argc, char** argv) {
   return wi::run_all(argc, argv);
 }

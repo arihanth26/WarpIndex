@@ -36,6 +36,9 @@ struct IvfPqConfig {
   std::size_t m = 16;     ///< sub-quantizers; dimension % m == 0; GPU: m <= 64
   int pq_iters = 20;      ///< k-means iterations per sub-space codebook
   bool keep_raw = false;  ///< keep original vectors for exact reranking / export
+  /// GPU index with keep_raw: also keep the raw vectors on the GPU (4 n d bytes)
+  /// and rerank there; false = rerank on the host (CPU), as the CPU index does.
+  bool rerank_on_gpu = true;
 
   void validate(std::size_t dimension) const;  ///< Throws InvalidArgument.
 };

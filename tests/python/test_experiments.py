@@ -11,7 +11,7 @@ import warpindex
 
 pytestmark = [pytest.mark.native]
 
-EXPERIMENTS = ["exp_ivf", "exp_adaptive", "exp_filter", "exp_streaming", "exp_cache", "exp_scaling", "exp_faiss_probe"]
+EXPERIMENTS = ["exp_ivf", "exp_adaptive", "exp_filter", "exp_streaming", "exp_cache", "exp_scaling", "exp_faiss_probe", "exp_gpu_cache"]
 
 
 @pytest.mark.parametrize("name", EXPERIMENTS)

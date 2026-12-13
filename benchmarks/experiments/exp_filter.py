@@ -60,7 +60,7 @@ def main(argv=None):
             return run
 
         rec.run(dict(base, method="prefilter-flat", filter=fname, selectivity=s), pre(flat, {}))
-        rec.run(dict(base, method="prefilter-ivf", filter=fname, selectivity=s, nprobe=a.nprobe),
+        rec.run(dict(base, method="prefilter-ivf", filter=fname, selectivity=s, nprobe=a.nprobe, filter_aware=True),
                 pre(ivf, {"nprobe": min(a.nprobe, nlist)}))
         kp = min(n, int(math.ceil(1.5 * a.k / max(s, 1e-9))))
 
