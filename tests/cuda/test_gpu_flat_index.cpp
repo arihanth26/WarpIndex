@@ -282,6 +282,7 @@ WI_TEST(batch_tiling_with_small_workspace) {
   // 2000 vectors -> ~32 KB per query row; a 256 KB budget forces many tiles.
   IndexConfig cfg = gpu_config(16, Metric::kL2);
   cfg.max_workspace_bytes = 256 * 1024;
+  cfg.topk_algorithm = TopKAlgorithm::kBitonic;  // the fused path needs no score row and would not tile
   cuda::GpuFlatIndex probe(cfg);
   const auto base = wi::random_matrix(2000, 16, 9);
   probe.add(wi::view(base, 16));
@@ -293,6 +294,7 @@ WI_TEST(workspace_too_small_throws) {
   require_gpu();
   IndexConfig cfg = gpu_config(8, Metric::kL2);
   cfg.max_workspace_bytes = 1024;
+  cfg.topk_algorithm = TopKAlgorithm::kBitonic;  // fused needs only ~64 bytes per query here
   cuda::GpuFlatIndex gpu(cfg);
   const auto base = wi::random_matrix(1000, 8, 1);
   gpu.add(wi::view(base, 8));

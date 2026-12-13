@@ -37,6 +37,8 @@ def main(argv=None):
         rec.run({"method": "streaming"}, lambda: (_ for _ in ()).throw(Skip("needs a CUDA build and GPU")))
         rec.write(["method"])
         return
+    if not a.device.startswith("cuda"):
+        a.device = "cuda:0"  # streaming is CUDA-only; a CPU request (e.g. --quick in tests) uses GPU 0
     d, k = a.d, a.k
     sizes = [int(s) for s in a.sizes.split(",")]
     chunks = [int(c) for c in a.chunks.split(",")]

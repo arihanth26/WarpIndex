@@ -56,7 +56,8 @@ def test_gpu_tiling_small_workspace():
     rng = np.random.default_rng(0)
     base = rng.uniform(-1, 1, (3000, 32)).astype(np.float32)
     q = rng.uniform(-1, 1, (64, 32)).astype(np.float32)
-    idx = warpindex.FlatIndex(dimension=32, metric="l2", device="cuda:0", max_workspace_bytes=1 << 19)
+    idx = warpindex.FlatIndex(dimension=32, metric="l2", device="cuda:0", max_workspace_bytes=1 << 19,
+                                topk="bitonic")  # fused needs too little workspace to tile
     idx.add(base)
     s, i = idx.search(q, k=10, collect_timings=True)
     assert idx.last_timings["num_tiles"] > 1
