@@ -79,7 +79,9 @@ def main(argv=None):
                 if extra else None)
         warm_b = caching.batches_from_probes(idx.probe_lists(warm, npb), a.cache_batch)
         uniq = np.mean([len(set(b)) for b in batches]) / nlist
-        no_cache_ms = sum(sizes[i] for b in batches for i in set(b)) / (bw * 1e6)
+        # No cache: every list of every batch is transferred (same latency model as the policies).
+        no_cache_ms = sum(sizes[i] for b in batches for i in set(b)) / (bw * 1e6) + \
+            sum(len(set(b)) for b in batches) * 10.0 / 1e3
         for frac in (float(c) for c in a.capacities.split(",")):
             cap = int(frac * total)
             for pol in caching.POLICIES:

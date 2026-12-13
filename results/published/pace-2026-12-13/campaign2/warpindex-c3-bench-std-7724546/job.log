@@ -1,0 +1,8 @@
+[17:44:49] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c3-bench-std-7724546/environment
+[17:44:49] BEGIN plan: python -m benchmarks.runners.run_benchmark --profile standard --output /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c3-bench-std-7724546/raw --verbose --backends numpy-flat warpindex-flat-cuda warpindex-flat-cuda-fused warpindex-flat-cuda-bitonic warpindex-flat-cuda-sort warpindex-flat-cuda-naive-sort faiss-flat-cpu --dry-run
+[17:44:50] END plan: exit 0
+[17:44:50] BEGIN benchmark: python -m benchmarks.runners.run_benchmark --profile standard --output /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c3-bench-std-7724546/raw --verbose --backends numpy-flat warpindex-flat-cuda warpindex-flat-cuda-fused warpindex-flat-cuda-bitonic warpindex-flat-cuda-sort warpindex-flat-cuda-naive-sort faiss-flat-cpu
+[18:36:27] END benchmark: exit 0
+[18:36:27] BEGIN report: python -m benchmarks.reporting.generate_report --results /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c3-bench-std-7724546/raw --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c3-bench-std-7724546/report.html
+[18:36:28] END report: exit 0
+[18:36:28] done: results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c3-bench-std-7724546

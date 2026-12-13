@@ -21,7 +21,14 @@ WarpIndex, an open-source GPU vector search engine that combines (i) fused dista
 search, (ii) IVF-Flat and IVF-PQ approximate indexes with FP16 storage and exact re-ranking, (iii) out-of-core search
 that streams vectors from host memory or NVMe with copy/compute overlap, (iv) cost-aware GPU caching of inverted
 lists, (v) query-adaptive probing, (vi) label filtering and deletion, and (vii) multi-GPU sharding and replication.
-\results{headline speed-ups and recall, from generated/tab\_ivf.tex and tab\_flat.tex}
+On an NVIDIA H100, the exact-search kernels reduce GPU time per 32-query batch at $10^6\times128$ from 30.2\,ms to
+2.9\,ms ($10.3\times$). On SIFT1M, IVF-Flat serves 78k queries/s at recall@10 0.915 ($7.6\times$ exact search and
+$2.6\times$ FAISS on 24 CPU cores at equal settings); FP16 lists halve GPU memory at equal recall and IVF-PQ needs
+48\,MB instead of 524\,MB. Streaming 32M vectors from pinned host memory retains 93\% of in-GPU throughput, label
+prefiltering is exact at selectivity-independent cost, and four GPUs scale throughput $3.4$--$3.9\times$. In a
+trace-driven study, a static hot set is the best list cache under stable skew and GDSF under drift, with a large gap
+to Belady's optimum. Two ideas did not pay off and are reported as such: a fused scoring/top-$k$ kernel (slower below
+128 queries per batch) and centroid-gap adaptive probing.
 \end{abstract}
 
 \section{Introduction}
@@ -90,7 +97,11 @@ ScaNN~\cite{guo2020scann}. Filtering: Filtered-DiskANN~\cite{gollapudi2023filter
 RAG~\cite{lewis2020rag}.
 
 \section{Conclusion}
-\results{summary of measured findings}
+Tiled scoring with multi-pass bitonic selection gives most of the exact-search speed-up; IVF-Flat with FP16 lists is
+the best recall/throughput/memory trade-off measured, and IVF-PQ is the memory-bound option once re-ranking moves to
+the GPU. Out-of-core streaming makes indexes larger than GPU memory practical at a small throughput cost when vectors
+sit in pinned RAM. Remaining headroom: GPU re-ranking, batch-aware kernel selection, compacted adaptive probing,
+learned list caching (Belady gap), and filter-aware IVF for rare predicates.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}

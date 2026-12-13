@@ -33,6 +33,8 @@ def load_all(dirs):
     exps, runner = defaultdict(list), []
     for d in dirs:
         for path in glob.glob(os.path.join(d, "**", "exp_*.json"), recursive=True):
+            if "superseded" in path.split(os.sep) or "/campaign2/warpindex-c2-" in path:
+                continue  # superseded runs; campaign-2 per-dataset files are read from recovered/
             with open(path) as f:
                 doc = json.load(f)
             exps[doc["experiment"]].append((path, [r for r in doc["records"] if r.get("status") == "ok"]))
@@ -56,12 +58,17 @@ def plt_or_none():
         return None
 
 
+def _label(r):
+    m = r["method"] + ("+rerank" if r.get("rerank") else "")
+    return m + (" (CPU)" if r.get("device") == "cpu" else "")
+
+
 def fig_pareto(plt, exps, out, log):
     by_ds = defaultdict(lambda: defaultdict(list))
     for path, recs in exps.get("exp_ivf", []):
         for r in recs:
             if r.get("k") == 10:
-                by_ds[r["dataset"]][r["method"] + ("+rerank" if r.get("rerank") else "")].append((r["recall"], r["qps"]))
+                by_ds[r["dataset"]][_label(r)].append((r["recall"], r["qps"]))
         log.append(f"pareto <- {path}")
     for ds, series in by_ds.items():
         fig, ax = plt.subplots(figsize=(5.2, 3.6))
@@ -114,7 +121,7 @@ def tab_ivf(exps, out, log):
     for path, recs in exps.get("exp_ivf", []):
         log.append(f"tab_ivf <- {path}")
         for r in recs:
-            m = r["method"] + ("+rerank" if r.get("rerank") else "")
+            m = _label(r)
             for thr in (0.9, 0.95):
                 if r["recall"] >= thr:
                     key = (r["dataset"], m)
@@ -173,8 +180,8 @@ def main(argv=None):
         for r_set in exps.get("exp_cache", []):
             for r in r_set[1]:
                 r["params"] = f"{r['policy']}{'+pf' if r.get('prefetch') else ''}"
-        fig_simple(plt, "fig_cache", "GPU list cache (Zipf 1.1)", "capacity_frac", "hit_rate", "params", exps,
-                   "exp_cache", a.out, log, filt=lambda r: r.get("stream") == "zipf" and r.get("alpha") == 1.1)
+        fig_simple(plt, "fig_cache", "GPU list cache (Zipf 1.0)", "capacity_frac", "hit_rate", "params", exps,
+                   "exp_cache", a.out, log, filt=lambda r: r.get("stream") == "zipf" and r.get("alpha") == 1.0)
         fig_simple(plt, "fig_scaling", "Multi-GPU scaling", "gpus", "qps", "mode", exps, "exp_scaling", a.out, log)
     with open(os.path.join(a.out, "sources.txt"), "w") as fh:
         fh.write("\n".join(log) + "\n")

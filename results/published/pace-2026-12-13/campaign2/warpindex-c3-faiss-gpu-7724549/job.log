@@ -1,0 +1,8 @@
+[17:19:41] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c3-faiss-gpu-7724549/environment
+[17:19:41] BEGIN 1_exp_ivf: python -m benchmarks.experiments.exp_ivf --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c3-faiss-gpu-7724549/exp --device cuda:0 --methods faiss
+[17:24:29] END 1_exp_ivf: exit 134
+[17:24:29] BEGIN 2_exp_ivf: python -m benchmarks.experiments.exp_ivf --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c3-faiss-gpu-7724549/exp --device cuda:0 --methods faiss --dataset sift-128-euclidean
+[17:29:10] END 2_exp_ivf: exit 134
+[17:29:10] BEGIN 3_exp_ivf: python -m benchmarks.experiments.exp_ivf --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c3-faiss-gpu-7724549/exp --device cuda:0 --methods faiss --dataset glove-100-angular
+[17:35:01] END 3_exp_ivf: exit 134
+[17:35:01] experiments status: 1 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c3-faiss-gpu-7724549/exp)

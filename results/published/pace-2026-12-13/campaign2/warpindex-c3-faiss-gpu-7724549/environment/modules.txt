@@ -1,0 +1,21 @@
+
+Currently Loaded Modules:
+  1) gmp/6.2.1                  (H)  17) libmd/1.0.4-kd3j3pb            (H)
+  2) mpfr/4.2.0                 (H)  18) libbsd/0.12.2-nixezex          (H)
+  3) mpc/1.3.1                  (H)  19) expat/2.6.3-3xbn2lu            (H)
+  4) zlib/1.2.13                (H)  20) ncurses/6.5-xkpgqwd            (H)
+  5) gcc/12.3.0                      21) readline/8.2-m7iw5ox           (H)
+  6) libpciaccess/0.17          (H)  22) gdbm/1.23-uej47lx              (H)
+  7) pmix/4.2.6                 (H)  23) pigz/2.8-24535gt               (H)
+  8) slurm/23.11.1              (H)  24) tar/1.30-7aefvn4               (H)
+  9) mvapich2/2.3.7-1                25) gettext/0.22.5-ojoqw7w         (H)
+ 10) gcc-runtime/11.3.1-v246x7k (H)  26) libffi/3.4.6-z67ye25           (H)
+ 11) glibc/2.34-dbx3rav         (H)  27) libxcrypt/4.4.35-nt6uc7c       (H)
+ 12) xz/5.2.5-y72uqzs           (H)  28) openssl/3.0.7-7zd7vbo          (H)
+ 13) zlib-ng/2.2.1-rn5xtrt      (H)  29) sqlite/3.46.0-norhm4o          (H)
+ 14) libxml2/2.10.3-74cdfsk     (H)  30) util-linux-uuid/2.40.2-j3cvbey (H)
+ 15) cuda/12.6.1                     31) python/3.11.9
+ 16) bzip2/1.0.8-s4clgmg        (H)
+
+  Where:
+   H:  Hidden Module

@@ -1,0 +1,1 @@
+Faiss assertion 'err__ == cudaSuccess' failed in void faiss::gpu::runL2Norm(faiss::gpu::Tensor<T, 2, true>&, bool, faiss::gpu::Tensor<float, 1, true>&, bool, cudaStream_t) [with T = float; TVec = float4; cudaStream_t = CUstream_st*] at /project/faiss/faiss/gpu/impl/L2Norm.cu:257; details: CUDA error 209 no kernel image is available for execution on the device

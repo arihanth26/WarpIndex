@@ -1,7 +1,12 @@
 % generated from benchmark-runner records: n=1e6, d=128, k=10, batch=32, L2
 \begin{tabular}{lrrr}
 \toprule Backend & QPS & P99 (ms) & Recall@10 \\ \midrule
-warpindex-flat-cuda & 1,000 & 33.14 & 1.000 \\
-numpy-flat & 148 & 221.82 & 1.000 \\
+warpindex-flat-cuda & 8,857 & 3.63 & 1.000 \\
+warpindex-flat-cuda-bitonic & 8,851 & 3.63 & 1.000 \\
+warpindex-flat-cuda-fused & 8,052 & 3.98 & 1.000 \\
+warpindex-flat-cuda-sort & 1,896 & 16.92 & 1.000 \\
+warpindex-flat-cuda-naive-sort & 1,002 & 31.98 & 1.000 \\
+numpy-flat & 148 & 219.55 & 1.000 \\
+faiss-flat-cpu & 84 & 383.90 & 1.000 \\
 \bottomrule
 \end{tabular}

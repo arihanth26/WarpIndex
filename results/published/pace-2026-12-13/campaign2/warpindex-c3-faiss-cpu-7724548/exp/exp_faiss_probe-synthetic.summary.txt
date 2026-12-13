@@ -1,0 +1,5 @@
+method       params    returncode  stdout     
+faiss-probe  cpu-flat  0           ok 1.14.1 1
+[failed] faiss-probe gpu-flat: Faiss assertion 'err__ == cudaSuccess' failed in void faiss::gpu::runL2Norm(faiss::gpu::Tensor<T, 2, true>&, bool, faiss::gpu::Tensor<float,
+[failed] faiss-probe gpu-ivf-flat: Faiss assertion 'err__ == cudaSuccess' failed in void faiss::gpu::runL2Norm(faiss::gpu::Tensor<T, 2, true>&, bool, faiss::gpu::Tensor<float,
+[failed] faiss-probe gpu-ivf-pq: Faiss assertion 'err__ == cudaSuccess' failed in void faiss::gpu::runL2Norm(faiss::gpu::Tensor<T, 2, true>&, bool, faiss::gpu::Tensor<float,

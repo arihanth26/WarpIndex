@@ -1,0 +1,15 @@
+profile=standard experiments=14 backends=[('numpy-flat', 'cpu', 1), ('warpindex-flat-cuda', 'cuda:0', 1), ('warpindex-flat-cuda-fused', 'cuda:0', 1), ('warpindex-flat-cuda-bitonic', 'cuda:0', 1), ('warpindex-flat-cuda-sort', 'cuda:0', 1), ('warpindex-flat-cuda-naive-sort', 'cuda:0', 1), ('faiss-flat-cpu', 'cpu', 1)]
+  dataset_size   n=10000     d=128   l2             batch=32   k=10   est_host=  0.36 GiB  run
+  dataset_size   n=100000    d=128   l2             batch=32   k=10   est_host=  0.75 GiB  run
+  dataset_size   n=1000000   d=128   l2             batch=32   k=10   est_host=  4.61 GiB  run
+  dimension      n=100000    d=384   l2             batch=32   k=10   est_host=  1.61 GiB  run
+  dimension      n=100000    d=768   l2             batch=32   k=10   est_host=  2.91 GiB  run
+  dimension      n=100000    d=1536  l2             batch=32   k=10   est_host=  5.50 GiB  run
+  batch_size     n=1000000   d=128   l2             batch=1    k=10   est_host=  4.61 GiB  run
+  batch_size     n=1000000   d=128   l2             batch=8    k=10   est_host=  4.61 GiB  run
+  batch_size     n=1000000   d=128   l2             batch=128  k=10   est_host=  4.61 GiB  run
+  batch_size     n=1000000   d=128   l2             batch=512  k=10   est_host=  4.61 GiB  run
+  top_k          n=1000000   d=128   l2             batch=32   k=1    est_host=  4.61 GiB  run
+  top_k          n=1000000   d=128   l2             batch=32   k=100  est_host=  4.61 GiB  run
+  metric         n=1000000   d=128   inner_product  batch=32   k=10   est_host=  4.61 GiB  run
+  metric         n=1000000   d=128   cosine         batch=32   k=10   est_host=  4.61 GiB  run
