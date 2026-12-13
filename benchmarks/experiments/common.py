@@ -102,9 +102,18 @@ def recall(found_ids: np.ndarray, truth: np.ndarray) -> float:
 
 class Recorder:
     def __init__(self, name: str, args):
+        # One output file per (experiment, dataset[, method filter]) so runs of
+        # the same experiment on several datasets never overwrite each other.
+        tag = getattr(args, "dataset", "synthetic")
+        methods = getattr(args, "methods", "all")
+        if methods and methods != "all":
+            tag += "-" + methods.replace(",", "+")
+        if getattr(args, "device", "cuda:0") == "cpu" and not getattr(args, "quick", False):
+            tag += "-cpu"
+        name = f"{name}-{tag}"
         self.name, self.args = name, args
         commit, dirty = sysinfo.git_state(ROOT)
-        self.doc = {"experiment": name, "args": {k: v for k, v in vars(args).items()},
+        self.doc = {"experiment": name.split("-", 1)[0] if name.startswith("exp_") else name, "tag": name, "args": {k: v for k, v in vars(args).items()},
                     "git_commit": commit, "git_dirty": dirty, "hardware": sysinfo.hardware(),
                     "software": sysinfo.software(), "started": time.time(), "records": []}
 

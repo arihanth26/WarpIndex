@@ -225,7 +225,7 @@ SearchResult StreamingFlatIndex::search(MatrixView queries, const SearchParams& 
 
   const bool filtered = !labels_.unfiltered(params.label_mask);
   const bool fused = !filtered && config_.distance_kernel == DistanceKernel::kTiled &&
-                     config_.topk_algorithm != TopKAlgorithm::kBitonic &&
+                     config_.topk_algorithm == TopKAlgorithm::kFused &&
                      fused_topk_supported(static_cast<std::int64_t>(k));
   const auto Cl = static_cast<std::int64_t>(C);
   const std::size_t cand = static_cast<std::size_t>(bitonic_candidates(Cl, static_cast<std::int64_t>(k)));

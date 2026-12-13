@@ -17,9 +17,10 @@ Policies (capacity in bytes; items have different sizes):
   ``belady``  offline optimum for unit sizes (evict the item reused furthest
               in the future); with variable sizes it is a strong reference,
               not a proven bound
-Prefetching (``prefetch=p``): after each batch, also load the lists ranked
-``nprobe + 1 .. nprobe + p`` for its queries (next-most-likely lists), if
-they fit without evicting lists needed by the batch.
+Prefetching: after each batch, also load the given extra lists (e.g. those
+ranked ``nprobe + 1 .. nprobe + p`` for its queries), admitting them like a
+miss (the policy may evict, but never a list the batch just used). Prefetch
+transfers are counted in ``prefetched_bytes`` and assumed to overlap compute.
 
 This is a trace-driven model (no GPU needed). The measured bandwidth comes
 from ``warpindex.measure_h2d_bandwidth`` or the streaming experiments.
@@ -181,11 +182,11 @@ def simulate(policy: str, batches: Sequence[Sequence[int]], sizes: Sequence[int]
                 prio[item] = clock + freq[item] * cost_ms(item) / max(1, sizes[item])
         if prefetch_batches is not None and policy != "static":
             for item in dict.fromkeys(int(i) for i in prefetch_batches[t]):
-                if item in cache.resident or cache.used + sizes[item] > cache.capacity:
-                    continue  # prefetch only into free space
-                cache.insert(item)
+                if item in cache.resident:
+                    continue
+                if not admit(item, protected, t):
+                    continue
                 res.prefetched_bytes += sizes[item]
-                batch_ms += 0.0  # overlapped with compute by assumption (documented)
                 if policy in ("lru", "lfu"):
                     lru[item] = None
                 if policy == "gdsf":

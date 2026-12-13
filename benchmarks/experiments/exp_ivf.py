@@ -20,6 +20,9 @@ from benchmarks.experiments.common import (Recorder, Skip, cuda_available, faiss
                                            recall, timed_search, workload)
 
 
+_FAISS_KEEPALIVE = []
+
+
 def pq_m_choices(d: int):
     divs = [m for m in range(1, 65) if d % m == 0]
     out = []
@@ -132,8 +135,8 @@ def main(argv=None):
         idx = cpu
         if gpu:
             res = f.StandardGpuResources()
+            _FAISS_KEEPALIVE.append(res)  # SWIG objects take no new attributes; keep the resources alive here
             idx = f.index_cpu_to_gpu(res, int(a.device.split(":")[1]), cpu)
-            idx._res = res
         x = faiss_prep(wl.base)
         t = time.perf_counter()
         if kind != "flat":

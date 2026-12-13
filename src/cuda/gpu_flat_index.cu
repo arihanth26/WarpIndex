@@ -78,8 +78,11 @@ struct GpuFlatIndex::Impl {
     const TopKAlgorithm alg = config.topk_algorithm;
     const auto kk = static_cast<std::int64_t>(k);
     if (alg == TopKAlgorithm::kSort) return Path::kSort;
-    if ((alg == TopKAlgorithm::kAuto || alg == TopKAlgorithm::kFused) &&
-        config.distance_kernel == DistanceKernel::kTiled && fused_topk_supported(kk)) {
+    // kAuto prefers bitonic: on H100 the fused kernel measured slower (about
+    // 3.6 vs 2.9 ms per 32-query batch at n = 1e6, 30% occupancy), see
+    // docs/experiments/PHASE1_STEP3_PROFILE_H100.md. kFused stays available.
+    if (alg == TopKAlgorithm::kFused && config.distance_kernel == DistanceKernel::kTiled &&
+        fused_topk_supported(kk)) {
       return Path::kFused;
     }
     return bitonic_topk_supported(kk) ? Path::kBitonic : Path::kSort;

@@ -64,7 +64,7 @@ REGISTRY: Dict[str, Tuple[Callable[..., SearchBackend], str, str, str]] = {
     "numpy-flat": (_numpy, "cpu", "implemented", "NumPy float32 BLAS exact search"),
     "warpindex-flat-cpu": (_warpindex(), "cpu", "implemented", "WarpIndex CPU reference flat index"),
     "warpindex-flat-cuda": (_warpindex(), "cuda", "implemented",
-                            "WarpIndex CUDA flat: tiled scoring + auto Top-K (fused k<=64, bitonic k<=512, else sort)"),
+                            "WarpIndex CUDA flat: tiled scoring + auto Top-K (bitonic k<=512, else sort)"),
     "warpindex-flat-cuda-fused": (_warpindex(topk="fused"), "cuda", "unvalidated",
                                   "WarpIndex CUDA: fused scoring + per-block Top-K (Phase 1 step 3)"),
     "warpindex-flat-cuda-bitonic": (_warpindex(topk="bitonic"), "cuda", "implemented",

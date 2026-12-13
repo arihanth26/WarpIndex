@@ -26,7 +26,7 @@ capture_environment
   run_logged build "${WARPINDEX_ROOT}/scripts/pace/build_cuda.sh"
 
 args=(--profile "${WARPINDEX_PROFILE:-smoke}" --output "${WARPINDEX_JOB_DIR}/raw" --verbose)
-[[ -n "${WARPINDEX_BACKENDS:-}" ]] && args+=(--backends ${WARPINDEX_BACKENDS})
+[[ -n "${WARPINDEX_BACKENDS:-}" ]] && args+=(--backends ${WARPINDEX_BACKENDS//+/ })  # "+" or spaces
 [[ "${WARPINDEX_ALLOW_LARGE:-0}" == "1" ]] && args+=(--allow-large)
 
 cd "${WARPINDEX_ROOT}"
