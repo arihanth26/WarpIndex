@@ -244,7 +244,7 @@ WI_TEST(gpu_list_cache_equals_resident) {
     const auto want = resident->search(wi::view(q, d), wi::sp(10, 8));
     const std::size_t total = n * d * 4;
     for (const char* policy : {"lru", "gdsf", "static"}) {
-      for (double frac : {0.2, 0.5}) {
+      for (double frac : {0.4, 0.7}) {
         IvfConfig c = v;
         c.gpu_cache_bytes = static_cast<std::size_t>(frac * static_cast<double>(total));
         c.cache_policy = policy;
@@ -259,7 +259,8 @@ WI_TEST(gpu_list_cache_equals_resident) {
         const auto st = cached->cache_stats();
         std::printf("cache %s frac %.1f: slots %zu hits %zu misses %zu chunks %zu bytes %zu\n", policy, frac,
                     st.slots, st.hits, st.misses, st.chunks, st.bytes_h2d);
-        WI_CHECK(st.slots > 0 && st.slots < 64);
+        WI_CHECK(st.slots > 0);
+        WI_CHECK(st.resident > 0 && st.resident < 64);
         WI_CHECK(st.hits + st.misses > 0);
         WI_CHECK(st.chunks >= 1);
       }

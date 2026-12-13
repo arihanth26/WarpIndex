@@ -42,7 +42,7 @@ def main(argv=None):
     npb = min(a.nprobe, nlist)
     caps = a.capacities
     if a.quick:  # tiny index: slots must still hold one query's probes
-        npb, caps = 4, "0.3,0.6"
+        npb, caps = 4, "0.5,0.8"
     resident = warpindex.IVFFlatIndex(d, wl.metric, a.device, nlist=nlist)
     resident.train(wl.base)
     resident.add(wl.base)

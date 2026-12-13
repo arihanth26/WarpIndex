@@ -60,7 +60,7 @@ struct IvfConfig {
 
 /// Counters of the GPU list cache (IvfConfig::gpu_cache_bytes > 0).
 struct IvfCacheStats {
-  std::size_t slots = 0;      ///< lists the GPU cache can hold
+  std::size_t slots = 0;      ///< GPU cache capacity in pages of 64 list rows
   std::size_t resident = 0;   ///< lists currently cached
   std::size_t pinned = 0;     ///< lists pinned by warm_cache() ("static")
   std::size_t hits = 0;       ///< probed lists found on the GPU

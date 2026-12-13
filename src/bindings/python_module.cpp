@@ -285,6 +285,7 @@ PYBIND11_MODULE(_warpindex, m) {
              const IvfCacheStats c = self.cache_stats();
              py::dict d;
              d["slots"] = c.slots;
+             d["pages"] = c.slots;
              d["resident"] = c.resident;
              d["pinned"] = c.pinned;
              d["hits"] = c.hits;
