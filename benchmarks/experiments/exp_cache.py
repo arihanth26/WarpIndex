@@ -24,9 +24,9 @@ def main(argv=None):
     p.add_argument("--nlist", type=int, default=1024)
     p.add_argument("--nprobe", type=int, default=16)
     p.add_argument("--prefetch", type=int, default=4)
-    p.add_argument("--alphas", default="0.6,0.9,1.1,1.4")
-    p.add_argument("--capacities", default="0.02,0.05,0.1,0.2,0.4")
-    p.add_argument("--stream-queries", type=int, default=20000)
+    p.add_argument("--alphas", default="0.8,1.1,1.4")
+    p.add_argument("--capacities", default="0.05,0.1,0.2,0.4")
+    p.add_argument("--stream-queries", type=int, default=6000)
     p.add_argument("--bandwidth", type=float, default=0.0, help="GB/s; 0 = measure (CUDA) or 20")
     a = p.parse_args(argv)
     import warpindex

@@ -120,9 +120,19 @@ class Recorder:
             rec.update(status="failed", reason=f"{type(exc).__name__}: {exc}",
                        trace=traceback.format_exc(limit=3))
         self.doc["records"].append(rec)
+        self._checkpoint()
         print(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in rec.items() if k != "trace"}),
               flush=True)
         return rec
+
+    def _checkpoint(self) -> None:
+        """Save progress after every configuration, so a job stopped by its time
+        limit keeps everything measured so far (marked "partial": true)."""
+        os.makedirs(self.args.out, exist_ok=True)
+        tmp = os.path.join(self.args.out, f"{self.name}.json.tmp")
+        with open(tmp, "w") as f:
+            json.dump(dict(self.doc, partial=True), f, indent=1, default=str)
+        os.replace(tmp, os.path.join(self.args.out, f"{self.name}.json"))
 
     def write(self, columns: List[str]) -> str:
         os.makedirs(self.args.out, exist_ok=True)
