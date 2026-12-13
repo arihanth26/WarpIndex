@@ -1,0 +1,19 @@
+[ PASS ] tiled_kernel_bit_identical_to_naive
+[ PASS ] bitonic_topk_identical_to_sort
+[ PASS ] fused_topk_worst_case_merges
+[ PASS ] bitonic_ties_and_duplicates_by_id
+[ PASS ] matches_cpu_small_all_metrics
+[ PASS ] matches_cpu_non_power_of_two_shapes
+[ PASS ] k_larger_than_n_and_k_equal_one
+[ PASS ] batch_tiling_with_small_workspace
+[ PASS ] workspace_too_small_throws
+[ PASS ] empty_index_padded
+[ PASS ] tie_break_by_id_with_duplicates
+[ PASS ] zero_norm_cosine
+[ PASS ] incremental_adds_grow_storage
+[ PASS ] validation_matches_cpu_contract
+[ PASS ] reset_and_stats
+[ PASS ] timings_collected_when_requested
+[ PASS ] factory_dispatches_to_cuda
+
+17 passed, 0 failed, 0 skipped

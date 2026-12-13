@@ -1,0 +1,2 @@
+campaign1: 0d4b383 Fix GPU test assumptions for fused Top-K workspace; exp_streaming with --device cpu on a GPU node
+campaign2: 712b8b5 PACE: collect_results.sh packs compact results of both campaigns for archiving

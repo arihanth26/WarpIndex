@@ -1,0 +1,4 @@
+profile=ivf experiments=3 backends=[('warpindex-flat-cuda', 'cuda:0', 1), ('warpindex-ivf-flat-cuda', 'cuda:0', 8), ('faiss-ivf-flat-gpu', 'cuda:0', 8), ('faiss-ivf-flat-cpu', 'cpu', 4)]
+  nprobe_l2      n=1000000   d=128   l2             batch=128  k=10   est_host=  4.61 GiB  run
+  nprobe_k100    n=1000000   d=128   l2             batch=128  k=100  est_host=  4.61 GiB  run
+  nprobe_cosine  n=1000000   d=128   cosine         batch=128  k=10   est_host=  4.61 GiB  run

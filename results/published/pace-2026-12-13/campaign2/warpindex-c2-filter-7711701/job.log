@@ -1,0 +1,6 @@
+[14:33:31] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-filter-7711701/environment
+[14:33:31] BEGIN 1_exp_filter: python -m benchmarks.experiments.exp_filter --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-filter-7711701/exp --device cuda:0
+[14:42:48] END 1_exp_filter: exit 0
+[14:42:48] BEGIN 2_exp_filter: python -m benchmarks.experiments.exp_filter --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-filter-7711701/exp --device cuda:0 --dataset sift-128-euclidean
+[14:51:55] END 2_exp_filter: exit 0
+[14:51:55] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-filter-7711701/exp)

@@ -1,0 +1,14 @@
+==PROF== Connected to process 2933861 (/storage/ice1/5/7/mjadhav6/WarpIndex/build/cuda-sm90-py/benchmarks/warpindex_flat_bench)
+==PROF== Profiling "l2_scores_kernel": 0%....50%....100% - 24 passes
+==PROF== Profiling "init_segments_kernel": 0%....50%....100% - 24 passes
+==PROF== Profiling "gather_topk_kernel": 0%....50%....100% - 24 passes
+==PROF== Profiling "l2_scores_kernel": 0%....50%....100% - 24 passes
+==PROF== Profiling "init_segments_kernel": 0%....50%....100% - 24 passes
+==PROF== Profiling "gather_topk_kernel": 0%....50%....100% - 24 passes
+==PROF== Profiling "l2_scores_kernel": 0%....50%....100% - 24 passes
+==PROF== Profiling "init_segments_kernel": 0%....50%....100% - 24 passes
+==PROF== Profiling "gather_topk_kernel": 0%....50%....100% - 24 passes
+==PROF== Profiling "l2_scores_kernel": 0%....50%....100% - 24 passes
+{"backend":"warpindex-flat-cuda","device":"cuda:0","metric":"l2","n":1000000,"d":128,"k":10,"batch_size":32,"num_queries":256,"warmup_iterations":0,"repetitions":1,"seed":1234,"qps":25.044471,"latency_p50_ms":32.412520,"latency_p90_ms":4532.315246,"latency_p95_ms":5372.959046,"latency_p99_ms":6045.474086,"kernel_ms":16.270284,"gpu_resident_ms":30.372240,"h2d_ms":0.021216,"d2h_ms":0.058676,"index_build_s":0.202752,"gpu_memory_bytes":524000000,"cpu_memory_bytes":32000000,"warpindex_version":"0.1.0"}
+==PROF== Disconnected from process 2933861
+==PROF== Report: /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-profile-7707010/profiles/ncu-20261212T193820Z.ncu-repz

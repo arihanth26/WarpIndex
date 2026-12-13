@@ -1,0 +1,4 @@
+[ PASS ] two_shards_on_one_gpu_equal_single_gpu
+[ PASS ] all_visible_gpus_equal_single_gpu
+
+2 passed, 0 failed, 0 skipped

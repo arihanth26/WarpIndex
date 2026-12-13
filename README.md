@@ -55,8 +55,15 @@ what validates it. Summary:
 | Save/load, REST service with metrics, RAG demo, Python SDK | ✅ tested in CI (CPU) |
 | ANN-Benchmarks datasets, experiment suite with FAISS baselines, paper tooling | ✅ plumbing tested; measurements in campaign 2 |
 
-**No performance results are claimed in this README.** Measured results are in `docs/experiments/` and the
-generated paper tables.
+Measured on PACE ICE (H100 unless noted; details and caveats in
+[docs/experiments/RESULTS_2026-12.md](docs/experiments/RESULTS_2026-12.md)):
+
+* Exact search kernels: 30.2 → 2.9 ms GPU time per 32-query batch at 1M × 128 (10.3× over Phase 0).
+* SIFT1M: IVF-Flat 78k QPS at recall@10 0.915 vs 10.3k QPS exact; FP16 lists halve GPU memory at equal recall;
+  IVF-PQ needs 48 MB instead of 524 MB.
+* Out-of-core: streaming 32M vectors from pinned RAM keeps 93% of resident throughput.
+* Multi-GPU: 3.44–3.94× on 4 H100s. Filtered search: exact at constant cost; 6.3× faster than postfiltering for rare filters.
+* Negative results kept: the fused Top-K kernel and adaptive probing did not beat simpler variants.
 
 ## Quick start (CPU)
 

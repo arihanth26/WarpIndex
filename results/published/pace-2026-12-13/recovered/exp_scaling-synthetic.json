@@ -1,0 +1,91 @@
+{
+ "experiment": "exp_scaling",
+ "dataset": "?",
+ "recovered_from": "job logs (floats rounded to 4 decimals)",
+ "records": [
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 1,
+   "mode": "shard",
+   "method": "shard",
+   "params": "G=1",
+   "qps": 695.8464,
+   "latency_p50_ms": 1471.573,
+   "latency_p99_ms": 1471.7134,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 1,
+   "mode": "replicate",
+   "method": "replicate",
+   "params": "G=1",
+   "qps": 695.8157,
+   "latency_p50_ms": 1471.6393,
+   "latency_p99_ms": 1471.8393,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 2,
+   "mode": "shard",
+   "method": "shard",
+   "params": "G=2",
+   "qps": 1379.0978,
+   "latency_p50_ms": 742.2536,
+   "latency_p99_ms": 745.0955,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 2,
+   "mode": "replicate",
+   "method": "replicate",
+   "params": "G=2",
+   "qps": 1379.7054,
+   "latency_p50_ms": 742.1886,
+   "latency_p99_ms": 742.4867,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 4,
+   "mode": "shard",
+   "method": "shard",
+   "params": "G=4",
+   "qps": 2737.7244,
+   "latency_p50_ms": 374.0404,
+   "latency_p99_ms": 374.3847,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 4,
+   "mode": "replicate",
+   "method": "replicate",
+   "params": "G=4",
+   "qps": 2741.3952,
+   "latency_p50_ms": 373.5132,
+   "latency_p99_ms": 373.7354,
+   "status": "ok"
+  }
+ ]
+}

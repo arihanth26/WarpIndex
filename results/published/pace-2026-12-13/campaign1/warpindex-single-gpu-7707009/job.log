@@ -1,0 +1,8 @@
+[19:47:44] environment captured in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-single-gpu-7707009/environment
+[19:47:44] BEGIN plan: python -m benchmarks.runners.run_benchmark --profile standard --output /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-single-gpu-7707009/raw --verbose --dry-run
+[19:47:45] END plan: exit 0
+[19:47:45] BEGIN benchmark: python -m benchmarks.runners.run_benchmark --profile standard --output /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-single-gpu-7707009/raw --verbose
+[20:06:45] END benchmark: exit 0
+[20:06:45] BEGIN report: python -m benchmarks.reporting.generate_report --results /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-single-gpu-7707009/raw --out /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-single-gpu-7707009/report.html
+[20:06:45] END report: exit 0
+[20:06:45] done: results in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-single-gpu-7707009

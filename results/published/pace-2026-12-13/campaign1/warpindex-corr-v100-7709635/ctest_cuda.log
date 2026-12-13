@@ -1,0 +1,43 @@
+Internal ctest changing into directory: /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm70
+Test project /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm70
+    Start  8: test_cuda_device_buffer
+1/4 Test  #8: test_cuda_device_buffer ..........   Passed    0.19 sec
+    Start  9: test_cuda_flat_index
+2/4 Test  #9: test_cuda_flat_index .............***Failed    0.76 sec
+[ PASS ] tiled_kernel_bit_identical_to_naive
+[ PASS ] bitonic_topk_identical_to_sort
+[ PASS ] fused_topk_worst_case_merges
+[ PASS ] bitonic_ties_and_duplicates_by_id
+[ PASS ] matches_cpu_small_all_metrics
+[ PASS ] matches_cpu_non_power_of_two_shapes
+[ PASS ] k_larger_than_n_and_k_equal_one
+[ FAIL ] batch_tiling_with_small_workspace
+         /home/hice1/mjadhav6/scratch/WarpIndex/tests/cuda/test_gpu_flat_index.cpp:288: check failed: probe.plan_query_tile(100, 10) < 100
+[ FAIL ] workspace_too_small_throws
+         /home/hice1/mjadhav6/scratch/WarpIndex/tests/cuda/test_gpu_flat_index.cpp:299: gpu.search(wi::view(base, 8), with_k(1)) did not throw ResourceLimitExceeded
+[ PASS ] empty_index_padded
+[ PASS ] tie_break_by_id_with_duplicates
+[ PASS ] zero_norm_cosine
+[ PASS ] incremental_adds_grow_storage
+[ PASS ] validation_matches_cpu_contract
+[ PASS ] reset_and_stats
+[ PASS ] timings_collected_when_requested
+[ PASS ] factory_dispatches_to_cuda
+
+15 passed, 2 failed, 0 skipped
+
+    Start 10: test_cuda_sharded
+3/4 Test #10: test_cuda_sharded ................   Passed    0.32 sec
+    Start 11: test_cuda_ivf
+4/4 Test #11: test_cuda_ivf ....................   Passed    1.57 sec
+
+75% tests passed, 1 tests failed out of 4
+
+Label Time Summary:
+cuda    =   2.83 sec*proc (4 tests)
+
+Total Test time (real) =   2.86 sec
+
+The following tests FAILED:
+	  9 - test_cuda_flat_index (Failed)                     cuda
+Errors while running CTest

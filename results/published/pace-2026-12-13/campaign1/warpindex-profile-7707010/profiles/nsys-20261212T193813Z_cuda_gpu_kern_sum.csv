@@ -1,0 +1,6 @@
+Time (%),Total Time (ns),Instances,Avg (ns),Med (ns),Min (ns),Max (ns),StdDev (ns),Name
+53.4,290470418,36,8068622.7,8064505.5,8050730,8096297,13003.1,warpindex::cuda::<unnamed>::l2_scores_kernel(warpindex::cuda::FlatScoreArgs)
+32.3,175393342,144,1218009.3,1217160.0,1213976,1225784,2435.9,"void cub::CUB_200500_900_NS::DeviceSegmentedRadixSortKernel<cub::CUB_200500_900_NS::DeviceRadixSortPolicy<float, int, int>::Policy900, (bool)1, (bool)0, float, int, int *, int *, int, cub::CUB_200500_900_NS::detail::identity_decomposer_t>(const T4 *, T4 *, const T5 *, T5 *, T6, T7, int, int, int, T9)"
+14.1,76449914,72,1061804.4,1061128.5,1014105,1110520,46967.1,"void cub::CUB_200500_900_NS::DeviceSegmentedRadixSortKernel<cub::CUB_200500_900_NS::DeviceRadixSortPolicy<float, int, int>::Policy900, (bool)0, (bool)0, float, int, int *, int *, int, cub::CUB_200500_900_NS::detail::identity_decomposer_t>(const T4 *, T4 *, const T5 *, T5 *, T6, T7, int, int, int, T9)"
+0.3,1396309,36,38786.4,38783.0,38719,38944,48.6,"warpindex::cuda::<unnamed>::init_segments_kernel(int *, int *, long, long)"
+0.0,79007,36,2194.6,2176.0,2016,2592,128.5,"warpindex::cuda::<unnamed>::gather_topk_kernel(const float *, const int *, const long *, long, long, long, float, float *, long *)"

@@ -1,0 +1,6 @@
+[08:18:03] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-adapt-7711700/environment
+[08:18:03] BEGIN 1_exp_adaptive: python -m benchmarks.experiments.exp_adaptive --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-adapt-7711700/exp --device cuda:0
+[08:23:01] END 1_exp_adaptive: exit 0
+[08:23:01] BEGIN 2_exp_adaptive: python -m benchmarks.experiments.exp_adaptive --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-adapt-7711700/exp --device cuda:0 --dataset sift-128-euclidean
+[08:27:53] END 2_exp_adaptive: exit 0
+[08:27:53] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-adapt-7711700/exp)

@@ -1,0 +1,329 @@
+== c2-corr-h100 (job 7711696) /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-corr-h100-7711696
+    [00:57:12] correctness status: 0 (logs in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-corr-h100-7711696)
+   ctest cpu : 100% tests passed, 0 tests failed out of 9
+   ctest cuda: 100% tests passed, 0 tests failed out of 5
+   pytest    : ======================= 188 passed, 2 skipped in 28.25s ========================
+== c2-corr-v100 (job 7711697) /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-corr-v100-7711697
+    [00:11:45] correctness status: 0 (logs in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-corr-v100-7711697)
+   ctest cpu : 100% tests passed, 0 tests failed out of 9
+   ctest cuda: 100% tests passed, 0 tests failed out of 5
+   pytest    : ======================= 188 passed, 2 skipped in 28.64s ========================
+== c2-ivf-synth (job 7711698) /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-synth-7711698
+    [14:33:20] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-synth-7711698/exp)
+    [14:33:20] END 1_exp_ivf: exit 0
+    [14:33:20] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-synth-7711698/exp)
+   --- exp_ivf.summary.txt
+    method                   params               recall   qps        latency_p50_ms  build_s  device_bytes
+    warpindex-flat           exact                1        1.037e+04  24.4            0.2666   524000000   
+    warpindex-ivf-flat       nprobe=1             0.05845  1.705e+05  1.466           5.5      526179080   
+    warpindex-ivf-flat       nprobe=2             0.1148   1.397e+05  1.79            5.5      526179080   
+    warpindex-ivf-flat       nprobe=4             0.214    1.2e+05    2.084           5.5      526179080   
+    warpindex-ivf-flat       nprobe=8             0.365    1.145e+05  2.185           5.5      526179080   
+    warpindex-ivf-flat       nprobe=16            0.5889   1.053e+05  2.378           5.5      526179080   
+    warpindex-ivf-flat       nprobe=32            0.8627   8.935e+04  2.814           5.5      526179080   
+    warpindex-ivf-flat       nprobe=64            0.9996   7.093e+04  3.547           5.5      526179080   
+    warpindex-ivf-flat       nprobe=128           1        6.292e+04  4.036           5.5      526179080   
+    warpindex-ivf-flat-fp16  nprobe=1             0.05845  1.732e+05  1.445           6.599    270179080   
+    warpindex-ivf-flat-fp16  nprobe=2             0.1148   1.479e+05  1.687           6.599    270179080   
+    warpindex-ivf-flat-fp16  nprobe=4             0.214    1.196e+05  2.083           6.599    270179080   
+    warpindex-ivf-flat-fp16  nprobe=8             0.365    1.065e+05  2.186           6.599    270179080   
+    warpindex-ivf-flat-fp16  nprobe=16            0.5888   1.056e+05  2.373           6.599    270179080   
+    warpindex-ivf-flat-fp16  nprobe=32            0.8616   9.028e+04  2.781           6.599    270179080   
+    warpindex-ivf-flat-fp16  nprobe=64            0.9935   7.293e+04  3.458           6.599    270179080   
+    warpindex-ivf-flat-fp16  nprobe=128           0.9939   6.456e+04  3.933           6.599    270179080   
+    warpindex-ivf-pq-m16     nprobe=1,rerank=0    0.0497   1.788e+05  1.397           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=1,rerank=8    0.05705  2.406e+04  10.52           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=2,rerank=0    0.0853   1.549e+05  1.608           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=2,rerank=8    0.111    2.214e+04  11.53           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=4,rerank=0    0.1333   1.345e+05  1.852           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=4,rerank=8    0.2018   2.072e+04  12.3            24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=8,rerank=0    0.1893   1.289e+05  1.933           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=8,rerank=8    0.3331   2.059e+04  12.37           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=16,rerank=0   0.2394   1.071e+05  2.345           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=16,rerank=8   0.4909   1.976e+04  12.9            24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=32,rerank=0   0.2757   9.166e+04  2.738           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=32,rerank=8   0.6421   1.924e+04  13.23           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=64,rerank=0   0.2894   7.228e+04  3.491           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=64,rerank=8   0.7015   1.799e+04  14.16           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=128,rerank=0  0.2894   6.383e+04  3.979           24.01    32407304    
+    warpindex-ivf-pq-m16     nprobe=128,rerank=8  0.7018   1.7e+04    14.99           24.01    32407304    
+    warpindex-ivf-pq-m32     nprobe=1,rerank=0    0.0565   1.779e+05  1.4             41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=1,rerank=8    0.05715  2.46e+04   10.29           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=2,rerank=0    0.1086   1.551e+05  1.606           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=2,rerank=8    0.1115   1.952e+04  13.07           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=4,rerank=0    0.1953   1.343e+05  1.858           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=4,rerank=8    0.2078   1.848e+04  13.83           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=8,rerank=0    0.3101   1.259e+05  1.991           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=8,rerank=8    0.3606   1.784e+04  14.28           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=16,rerank=0   0.4334   1.061e+05  2.363           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=16,rerank=8   0.5829   1.967e+04  12.7            41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=32,rerank=0   0.5365   9.264e+04  2.71            41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=32,rerank=8   0.8467   1.953e+04  13.04           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=64,rerank=0   0.5757   7.386e+04  3.411           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=64,rerank=8   0.9779   1.797e+04  14.12           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=128,rerank=0  0.5757   6.732e+04  3.778           41.31    48407304    
+    warpindex-ivf-pq-m32     nprobe=128,rerank=8  0.9783   1.625e+04  14.9            41.31    48407304    
+    [failed] faiss-flat exact: AttributeError: 'GpuIndexFlat' object has no attribute '_res'.
+    [failed] faiss-ivf-flat : AttributeError: 'GpuIndexIVFFlat' object has no attribute '_res'.
+    [failed] faiss-ivf-pq-m16 : AttributeError: 'GpuIndexIVFPQ' object has no attribute '_res'.
+    [failed] faiss-ivf-pq-m32 : AttributeError: 'GpuIndexIVFPQ' object has no attribute '_res'.
+   1_exp_ivf.log: {"dataset": "synthetic-clustered", "n": 1000000, "d": 128, "metric": "l2", "k": 10, "batch": 256, "device": "cuda:0", "nlist": 4096, "method": "faiss-ivf-pq-m16", "status
+   1_exp_ivf.log: {"dataset": "synthetic-clustered", "n": 1000000, "d": 128, "metric": "l2", "k": 10, "batch": 256, "device": "cuda:0", "nlist": 4096, "method": "faiss-ivf-pq-m32", "status
+   1_exp_ivf.log: wrote /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-synth-7711698/exp/exp_ivf.json; status counts {'ok': 49, 'failed': 4}
+== c2-ivf-real (job 7711699) /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-real-7711699
+    [14:40:17] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-real-7711699/exp)
+    [14:33:15] END 1_exp_ivf: exit 0
+    [14:40:17] END 2_exp_ivf: exit 0
+    [14:40:17] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-real-7711699/exp)
+   --- exp_ivf.summary.txt
+    method                   params               recall  qps        latency_p50_ms  build_s  device_bytes
+    warpindex-flat           exact                1       9232       27.53           0.2866   492341824   
+    warpindex-ivf-flat       nprobe=1             0.3212  1.227e+05  2.031           5.203    494078536   
+    warpindex-ivf-flat       nprobe=2             0.438   1.129e+05  2.216           5.203    494078536   
+    warpindex-ivf-flat       nprobe=4             0.546   1.088e+05  2.304           5.203    494078536   
+    warpindex-ivf-flat       nprobe=8             0.6509  9.996e+04  2.505           5.203    494078536   
+    warpindex-ivf-flat       nprobe=16            0.7381  8.198e+04  3.07            5.203    494078536   
+    warpindex-ivf-flat       nprobe=32            0.8103  6.235e+04  4.048           5.203    494078536   
+    warpindex-ivf-flat       nprobe=64            0.8684  4.366e+04  5.797           5.203    494078536   
+    warpindex-ivf-flat       nprobe=128           0.9176  2.977e+04  8.558           5.203    494078536   
+    warpindex-ivf-flat-fp16  nprobe=1             0.3212  1.289e+05  1.939           6.22     257375736   
+    warpindex-ivf-flat-fp16  nprobe=2             0.4379  1.152e+05  2.175           6.22     257375736   
+    warpindex-ivf-flat-fp16  nprobe=4             0.546   1.101e+05  2.274           6.22     257375736   
+    warpindex-ivf-flat-fp16  nprobe=8             0.6508  1.013e+05  2.474           6.22     257375736   
+    warpindex-ivf-flat-fp16  nprobe=16            0.738   8.34e+04   3.019           6.22     257375736   
+    warpindex-ivf-flat-fp16  nprobe=32            0.8102  6.346e+04  3.971           6.22     257375736   
+    warpindex-ivf-flat-fp16  nprobe=64            0.8683  4.462e+04  5.674           6.22     257375736   
+    warpindex-ivf-flat-fp16  nprobe=128           0.9174  3.076e+04  8.276           6.22     257375736   
+    warpindex-ivf-pq-m10     nprobe=1,rerank=0    0.1726  1.477e+05  1.689           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=1,rerank=8    0.2987  1.817e+04  13.95           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=2,rerank=0    0.2072  1.366e+05  1.826           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=2,rerank=8    0.3881  1.772e+04  14.35           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=4,rerank=0    0.2314  1.333e+05  1.873           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=4,rerank=8    0.4621  1.785e+04  14.26           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=8,rerank=0    0.2446  1.168e+05  2.149           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=8,rerank=8    0.511   1.648e+04  15.4            17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=16,rerank=0   0.2537  1.023e+05  2.452           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=16,rerank=8   0.5427  1.708e+04  14.85           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=32,rerank=0   0.258   8.005e+04  3.149           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=32,rerank=8   0.5619  1.531e+04  15.72           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=64,rerank=0   0.2608  5.741e+04  4.415           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=64,rerank=8   0.5731  1.516e+04  16.76           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=128,rerank=0  0.2622  4.231e+04  6.011           17.64    29514820    
+    warpindex-ivf-pq-m10     nprobe=128,rerank=8  0.5803  1.329e+04  19.2            17.64    29514820    
+    warpindex-ivf-pq-m25     nprobe=1,rerank=0    0.2804  1.479e+05  1.689           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=1,rerank=8    0.3216  1.84e+04   13.77           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=2,rerank=0    0.365   1.362e+05  1.831           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=2,rerank=8    0.4387  1.81e+04   13.98           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=4,rerank=0    0.4373  1.318e+05  1.896           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=4,rerank=8    0.5536  1.818e+04  14              34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=8,rerank=0    0.4894  1.143e+05  2.192           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=8,rerank=8    0.6532  1.784e+04  14.24           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=16,rerank=0   0.5279  1.005e+05  2.496           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=16,rerank=8   0.7357  1.729e+04  14.75           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=32,rerank=0   0.5544  7.776e+04  3.241           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=32,rerank=8   0.8016  1.643e+04  15.45           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=64,rerank=0   0.5732  5.53e+04   4.583           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=64,rerank=8   0.8564  1.493e+04  17              34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=128,rerank=0  0.5875  4.002e+04  6.356           34.17    47267530    
+    warpindex-ivf-pq-m25     nprobe=128,rerank=8  0.8989  1.361e+04  18.71           34.17    47267530    
+    [failed] faiss-flat exact: AttributeError: 'GpuIndexFlat' object has no attribute '_res'.
+    [failed] faiss-ivf-flat : AttributeError: 'GpuIndexIVFFlat' object has no attribute '_res'.
+    [failed] faiss-ivf-pq-m10 : RuntimeError: Error in void faiss::gpu::GpuIndexIVFPQ::verifyPQSettings_() const at /project/faiss/faiss/gpu/GpuIndexIVFPQ.cu:580: Error: 'i
+    [failed] faiss-ivf-pq-m25 : RuntimeError: Error in void faiss::gpu::GpuIndexIVFPQ::verifyPQSettings_() const at /project/faiss/faiss/gpu/GpuIndexIVFPQ.cu:580: Error: 'i
+   1_exp_ivf.log: {"dataset": "sift-128-euclidean", "n": 1000000, "d": 128, "metric": "l2", "k": 10, "batch": 256, "device": "cuda:0", "nlist": 4096, "method": "faiss-ivf-pq-m16", "status"
+   1_exp_ivf.log: {"dataset": "sift-128-euclidean", "n": 1000000, "d": 128, "metric": "l2", "k": 10, "batch": 256, "device": "cuda:0", "nlist": 4096, "method": "faiss-ivf-pq-m32", "status"
+   1_exp_ivf.log: wrote /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-real-7711699/exp/exp_ivf.json; status counts {'ok': 49, 'failed': 4}
+   2_exp_ivf.log: {"dataset": "glove-100-angular", "n": 1183514, "d": 100, "metric": "cosine", "k": 10, "batch": 256, "device": "cuda:0", "nlist": 4096, "method": "faiss-ivf-pq-m10", "stat
+   2_exp_ivf.log: {"dataset": "glove-100-angular", "n": 1183514, "d": 100, "metric": "cosine", "k": 10, "batch": 256, "device": "cuda:0", "nlist": 4096, "method": "faiss-ivf-pq-m25", "stat
+   2_exp_ivf.log: wrote /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-real-7711699/exp/exp_ivf.json; status counts {'ok': 49, 'failed': 4}
+== c2-adapt (job 7711700) /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-adapt-7711700
+    [08:27:53] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-adapt-7711700/exp)
+    [08:23:01] END 1_exp_adaptive: exit 0
+    [08:27:53] END 2_exp_adaptive: exit 0
+    [08:27:53] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-adapt-7711700/exp)
+   --- exp_adaptive.summary.txt
+    method    nprobe  ratio  mean_probes  recall  qps      
+    fixed     4       0      4            0.5306  1.14e+05 
+    adaptive  4       0.02   1.219        0.286   1.15e+05 
+    adaptive  4       0.05   1.563        0.3229  1.149e+05
+    adaptive  4       0.1    2.15         0.3807  1.148e+05
+    adaptive  4       0.2    2.987        0.4613  1.146e+05
+    adaptive  4       0.4    3.675        0.5146  1.143e+05
+    fixed     8       0      8            0.6858  1.082e+05
+    adaptive  8       0.02   1.221        0.2862  1.106e+05
+    adaptive  8       0.05   1.602        0.3256  1.106e+05
+    adaptive  8       0.1    2.441        0.3961  1.104e+05
+    adaptive  8       0.2    4.33         0.5281  1.097e+05
+    adaptive  8       0.4    6.565        0.6444  1.091e+05
+    fixed     16      0      16           0.8193  9.62e+04 
+    adaptive  16      0.02   1.221        0.2862  1.014e+05
+    adaptive  16      0.05   1.602        0.3256  1.013e+05
+    adaptive  16      0.1    2.485        0.3973  1.01e+05 
+    adaptive  16      0.2    5.234        0.553   1.006e+05
+    adaptive  16      0.4    10.89        0.742   9.849e+04
+    fixed     32      0      32           0.9149  7.824e+04
+    adaptive  32      0.02   1.221        0.2862  8.686e+04
+    adaptive  32      0.05   1.602        0.3256  8.673e+04
+    adaptive  32      0.1    2.485        0.3973  8.664e+04
+    adaptive  32      0.2    5.503        0.5567  8.603e+04
+    adaptive  32      0.4    15.93        0.7932  8.239e+04
+    fixed     64      0      64           0.9662  5.54e+04 
+    adaptive  64      0.02   1.221        0.2862  6.496e+04
+    adaptive  64      0.05   1.602        0.3256  6.491e+04
+    adaptive  64      0.1    2.485        0.3973  6.47e+04 
+    adaptive  64      0.2    5.522        0.5569  6.438e+04
+    adaptive  64      0.4    19.71        0.8088  6.23e+04 
+    fixed     128     0      128          0.991   4.121e+04
+    adaptive  128     0.02   1.221        0.2862  3.194e+04
+    adaptive  128     0.05   1.602        0.3256  5.297e+04
+    adaptive  128     0.1    2.485        0.3973  5.293e+04
+    adaptive  128     0.2    5.522        0.5569  5.259e+04
+    adaptive  128     0.4    21.27        0.8116  5.108e+04
+== c2-filter (job 7711701) /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-filter-7711701
+    [14:51:55] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-filter-7711701/exp)
+    [14:42:48] END 1_exp_filter: exit 0
+    [14:51:55] END 2_exp_filter: exit 0
+    [14:51:55] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-filter-7711701/exp)
+   --- exp_filter.summary.txt
+    method           filter   selectivity  recall  qps        latency_p50_ms  k_prime  underfilled
+    prefilter-flat   rare     0.00104      1       9623       26.49           -        -          
+    prefilter-ivf    rare     0.00104      0.393   7.707e+04  3.257           -        -          
+    postfilter-flat  rare     0.00104      0.9861  1534       166.9           14424    0.075      
+    prefilter-flat   first1   0.0157       1       9595       26.57           -        -          
+    prefilter-ivf    first1   0.0157       0.7293  7.737e+04  3.247           -        -          
+    postfilter-flat  first1   0.0157       0.9874  2046       125.1           956      0.061      
+    prefilter-flat   first2   0.03162      1       9562       26.63           -        -          
+    prefilter-ivf    first2   0.03162      0.782   7.593e+04  3.275           -        -          
+    postfilter-flat  first2   0.03162      0.9887  7354       34.65           475      0.0635     
+    prefilter-flat   first4   0.0633       1       9571       26.63           -        -          
+    prefilter-ivf    first4   0.0633       0.8204  7.743e+04  3.244           -        -          
+    postfilter-flat  first4   0.0633       0.987   8975       28.47           237      0.068      
+    prefilter-flat   first8   0.1269       1       9568       26.64           -        -          
+    prefilter-ivf    first8   0.1269       0.8522  7.735e+04  3.25            -        -          
+    postfilter-flat  first8   0.1269       0.9899  9241       27.67           119      0.0565     
+    prefilter-flat   first16  0.2535       1       9581       26.61           -        -          
+    prefilter-ivf    first16  0.2535       0.8761  7.585e+04  3.26            -        -          
+    postfilter-flat  first16  0.2535       0.9944  9847       25.8            60       0.0355     
+    prefilter-flat   first32  0.5069       1       9567       26.65           -        -          
+    prefilter-ivf    first32  0.5069       0.8994  7.714e+04  3.253           -        -          
+    postfilter-flat  first32  0.5069       0.9972  1.005e+04  25.28           30       0.0175     
+    prefilter-flat   first63  0.999        1       9536       26.73           -        -          
+    prefilter-ivf    first63  0.999        0.9149  4.124e+04  3.321           -        -          
+    postfilter-flat  first63  0.999        1       1.019e+04  24.91           16       0          
+== c2-stream (job 7711702) /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-stream-7711702
+    [14:50:56] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-stream-7711702/exp)
+    [14:50:56] END 1_exp_streaming: exit 0
+    [14:50:56] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-stream-7711702/exp)
+   --- exp_streaming.summary.txt
+    method          n         params         qps    latency_p50_ms  stream_gbps  gbps 
+    bandwidth       -         -              -      -               -            55.35
+    bandwidth       -         -              -      -               -            10.63
+    resident-flat   2000000   gpu            5297   47.96           -            -    
+    streaming-ram   2000000   chunk=262144   4286   58.93           18.36        -    
+    streaming-ram   2000000   chunk=1048576  3323   75.72           14.37        -    
+    streaming-file  2000000   chunk=1048576  290.1  860.3           1.377        -    
+    streaming-ram   2000000   chunk=4194304  1916   130.9           8.998        -    
+    resident-flat   8000000   gpu            1363   186.3           -            -    
+    streaming-ram   8000000   chunk=262144   1210   209.3           20.24        -    
+    streaming-ram   8000000   chunk=1048576  1146   221             19.35        -    
+    streaming-file  8000000   chunk=1048576  125.2  2001            2.231        -    
+    streaming-ram   8000000   chunk=4194304  859.1  293.7           15.05        -    
+    resident-flat   32000000  gpu            342.4  741.7           -            -    
+    streaming-ram   32000000  chunk=262144   312.2  811.4           20.73        -    
+    streaming-ram   32000000  chunk=1048576  316.6  800.9           21.07        -    
+    streaming-file  32000000  chunk=1048576  40.51  6158            2.767        -    
+    streaming-ram   32000000  chunk=4194304  297    853.8           19.98        -    
+== c2-cache (job 7711703) /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-cache-7711703
+    [14:51:54] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-cache-7711703/exp)
+    [14:51:31] END 1_exp_cache: exit 0
+    [14:51:54] END 2_exp_cache: exit 0
+    [14:51:54] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-cache-7711703/exp)
+   --- exp_cache.summary.txt
+    stream  alpha  capacity_frac  policy  prefetch  hit_rate  bytes_moved  modelled_ms  batch_ms_p99
+    zipf    0.8    0.05           lru     False     0.04901   11214331904  424.7        18.33       
+    zipf    0.8    0.05           lru     True      0.04901   11214331904  424.7        18.33       
+    zipf    0.8    0.05           lfu     False     0.04901   11214331904  424.7        18.33       
+    zipf    0.8    0.05           static  False     0.03954   11175123456  426.2        18.07       
+    zipf    0.8    0.05           gdsf    False     0.04901   11214331904  424.7        18.33       
+    zipf    0.8    0.05           gdsf    True      0.04901   11214331904  424.7        18.33       
+    zipf    0.8    0.05           belady  False     0.04901   11214331904  424.7        18.33       
+    zipf    0.8    0.1            lru     False     0.09849   10641579008  402.8        18.1        
+    zipf    0.8    0.1            lru     True      0.09849   10641579008  402.8        18.1        
+    zipf    0.8    0.1            lfu     False     0.09849   10641579008  402.8        18.1        
+    zipf    0.8    0.1            static  False     0.08028   10575038464  405.9        17.2        
+    zipf    0.8    0.1            gdsf    False     0.09849   10641579008  402.8        18.1        
+    zipf    0.8    0.1            gdsf    True      0.09849   10641579008  402.8        18.1        
+    zipf    0.8    0.1            belady  False     0.09849   10641579008  402.8        18.1        
+    zipf    0.8    0.2            lru     False     0.1887    9484243456   360.9        17.68       
+    zipf    0.8    0.2            lru     True      0.1887    9484243456   360.9        17.68       
+    zipf    0.8    0.2            lfu     False     0.1887    9484243456   360.9        17.68       
+    zipf    0.8    0.2            static  False     0.1641    9365102080   364.4        15.5        
+    zipf    0.8    0.2            gdsf    False     0.1887    9484243456   360.9        17.68       
+    zipf    0.8    0.2            gdsf    True      0.1887    9484243456   360.9        17.68       
+    zipf    0.8    0.2            belady  False     0.1887    9484243456   360.9        17.68       
+    zipf    0.8    0.4            lru     False     0.3819    7189172224   274.3        16.82       
+    zipf    0.8    0.4            lru     True      0.3819    7189172224   274.3        16.82       
+    zipf    0.8    0.4            lfu     False     0.3819    7189172224   274.3        16.82       
+    zipf    0.8    0.4            static  False     0.3431    6941144064   278.8        11.89       
+    zipf    0.8    0.4            gdsf    False     0.3819    7189172224   274.3        16.82       
+    zipf    0.8    0.4            gdsf    True      0.3819    7189172224   274.3        16.82       
+    zipf    0.8    0.4            belady  False     0.3819    7189172224   274.3        16.82       
+    zipf    1.1    0.05           lru     False     0.04584   10468069376  396.6        17.44       
+    zipf    1.1    0.05           lru     True      0.04584   10468069376  396.6        17.44       
+    zipf    1.1    0.05           lfu     False     0.04584   10468069376  396.6        17.44       
+    zipf    1.1    0.05           static  False     0.05214   10464856064  395.2        17.09       
+    zipf    1.1    0.05           gdsf    False     0.04584   10468069376  396.6        17.44       
+    zipf    1.1    0.05           gdsf    True      0.04584   10468069376  396.6        17.44       
+    zipf    1.1    0.05           belady  False     0.04584   10468069376  396.6        17.44       
+    zipf    1.1    0.1            lru     False     0.08813   9895861760   377.1        17.24       
+    zipf    1.1    0.1            lru     True      0.08813   9895861760   377.1        17.24       
+    zipf    1.1    0.1            lfu     False     0.08813   9895861760   377.1        17.24       
+    zipf    1.1    0.1            static  False     0.1064    9896872448   373.1        16.13       
+    zipf    1.1    0.1            gdsf    False     0.08813   9895861760   377.1        17.24       
+    zipf    1.1    0.1            gdsf    True      0.08813   9895861760   377.1        17.24       
+    zipf    1.1    0.1            belady  False     0.08813   9895861760   377.1        17.24       
+    zipf    1.1    0.2            lru     False     0.1838    8759856640   335.7        16.82       
+    zipf    1.1    0.2            lru     True      0.1838    8759856640   335.7        16.82       
+    zipf    1.1    0.2            lfu     False     0.1838    8759856640   335.7        16.82       
+    zipf    1.1    0.2            static  False     0.2045    8734026240   330.8        14.33       
+    zipf    1.1    0.2            gdsf    False     0.1838    8759856640   335.7        16.82       
+    zipf    1.1    0.2            gdsf    True      0.1838    8759856640   335.7        16.82       
+    zipf    1.1    0.2            belady  False     0.1838    8759856640   335.7        16.82       
+    zipf    1.1    0.4            lru     False     0.3836    6512456192   251.7        15.96       
+    zipf    1.1    0.4            lru     True      0.3836    6512456192   251.7        15.96       
+    zipf    1.1    0.4            lfu     False     0.3836    6512456192   251.7        15.96       
+    zipf    1.1    0.4            static  False     0.391     6428972544   248.6        10.85       
+    zipf    1.1    0.4            gdsf    False     0.3836    6512456192   251.7        15.96       
+    zipf    1.1    0.4            gdsf    True      0.3836    6512456192   251.7        15.96       
+    zipf    1.1    0.4            belady  False     0.3836    6512456192   251.7        15.96       
+    zipf    1.4    0.05           lru     False     0.06276   7968669184   299.5        13.69       
+    zipf    1.4    0.05           lru     True      0.06276   7968669184   299.5        13.69       
+    zipf    1.4    0.05           lfu     False     0.06276   7968669184   299.5        13.69       
+    ... 53 more lines in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-cache-7711703/exp/exp_cache.summary.txt
+== c2-scale (job 7711704) /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-scale-7711704
+    [14:54:24] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-scale-7711704/exp)
+    [14:54:24] END 1_exp_scaling: exit 0
+    [14:54:24] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-scale-7711704/exp)
+   --- exp_scaling.summary.txt
+    mode       gpus  qps    latency_p50_ms
+    shard      1     695.8  1472          
+    replicate  1     695.8  1472          
+    shard      2     1379   742.3         
+    replicate  2     1380   742.2         
+    shard      4     2738   374           
+    replicate  4     2741   373.5         
+== c2-serve (job 7711705) /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-serve-7711705
+    [14:33:10] service smoke status: 0
+    [14:28:28] END service: exit 0
+    [14:28:29] END rag: exit 0
+    [14:33:10] END exp_sift_flat: exit 0
+    [14:33:10] service smoke status: 0
+   --- exp_ivf.summary.txt
+    method          params  recall  qps        latency_p50_ms  build_s  device_bytes
+    warpindex-flat  exact   1       1.027e+04  24.7            0.2598   524000000   
+    [failed] faiss-flat exact: AttributeError: 'GpuIndexFlat' object has no attribute '_res'.
+   exp_sift_flat.log: {"dataset": "sift-128-euclidean", "n": 1000000, "d": 128, "metric": "l2", "k": 10, "batch": 256, "device": "cuda:0", "nlist": 4096, "method": "faiss-flat", "params": "exa
+   exp_sift_flat.log: wrote /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-serve-7711705/exp/exp_ivf.json; status counts {'ok': 1, 'failed': 1}
+== c2-paper (job 7711706) /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-paper-7711706
+    [14:54:43] END figures: exit 0
+   paper outputs: fig_adaptive.pdf, fig_cache.pdf, fig_filter.pdf, fig_pareto_glove-100-angular.pdf, fig_pareto_sift-128-euclidean.pdf, fig_pareto_synthetic-clustered.pdf, fig_scaling.pdf, fig_streaming.pdf, sources.txt, tab_flat.tex, tab_ivf.tex

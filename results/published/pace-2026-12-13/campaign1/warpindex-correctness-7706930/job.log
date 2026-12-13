@@ -1,0 +1,3 @@
+[19:31:42] environment captured in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-correctness-7706930/environment
+[19:31:42] BEGIN build: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/pace/build_cuda.sh
+[19:31:50] END build: exit 1

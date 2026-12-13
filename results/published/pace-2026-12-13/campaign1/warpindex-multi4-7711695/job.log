@@ -1,0 +1,12 @@
+[12:30:47] environment captured in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-multi4-7711695/environment
+[12:30:47] visible GPUs: 4
+[12:30:59] GPU 0: correctness passed
+[12:30:59] GPU 1: correctness passed
+[12:30:59] GPU 2: correctness passed
+[12:30:59] GPU 3: correctness passed
+[12:30:59] BEGIN sharded: /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm90/tests/test_cuda_sharded
+[12:31:11] END sharded: exit 0
+[12:31:11] scaling: G=1 devices=cuda:0
+[12:31:20] scaling: G=2 devices=cuda:0,cuda:1
+[12:31:29] scaling: G=4 devices=cuda:0,cuda:1,cuda:2,cuda:3
+[12:31:36] scaling results: /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-multi4-7711695/scaling.jsonl

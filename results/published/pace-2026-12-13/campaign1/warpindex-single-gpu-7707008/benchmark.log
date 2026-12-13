@@ -1,0 +1,19 @@
+[         ok] 20261212T193812Z-42c7f1/numpy-flat/cosine-n10000-d128/k10/b1 
+[         ok] 20261212T193812Z-42c7f1/numpy-flat/cosine-n10000-d128/k10/b32 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cpu/cosine-n10000-d128/k10/b1 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cpu/cosine-n10000-d128/k10/b32 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cuda/cosine-n10000-d128/k10/b1 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cuda/cosine-n10000-d128/k10/b32 
+[         ok] 20261212T193812Z-42c7f1/numpy-flat/inner_product-n10000-d128/k10/b1 
+[         ok] 20261212T193812Z-42c7f1/numpy-flat/inner_product-n10000-d128/k10/b32 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cpu/inner_product-n10000-d128/k10/b1 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cpu/inner_product-n10000-d128/k10/b32 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cuda/inner_product-n10000-d128/k10/b1 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cuda/inner_product-n10000-d128/k10/b32 
+[         ok] 20261212T193812Z-42c7f1/numpy-flat/l2-n10000-d128/k10/b1 
+[         ok] 20261212T193812Z-42c7f1/numpy-flat/l2-n10000-d128/k10/b32 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cpu/l2-n10000-d128/k10/b1 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cpu/l2-n10000-d128/k10/b32 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cuda/l2-n10000-d128/k10/b1 
+[         ok] 20261212T193812Z-42c7f1/warpindex-flat-cuda/l2-n10000-d128/k10/b32 
+wrote /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-single-gpu-7707008/raw/20261212T193812Z-42c7f1.json and /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-single-gpu-7707008/raw/20261212T193812Z-42c7f1.csv; record status counts: {'ok': 18}

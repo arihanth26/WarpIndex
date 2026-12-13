@@ -1,0 +1,3 @@
+{"dataset": "sift-128-euclidean", "n": 1000000, "d": 128, "metric": "l2", "k": 10, "batch": 256, "device": "cuda:0", "nlist": 4096, "method": "warpindex-flat", "params": "exact", "qps": 10266.616, "latency_p50_ms": 24.6986, "latency_p99_ms": 24.9621, "recall": 1.0, "build_s": 0.2598, "device_bytes": 524000000, "status": "ok"}
+{"dataset": "sift-128-euclidean", "n": 1000000, "d": 128, "metric": "l2", "k": 10, "batch": 256, "device": "cuda:0", "nlist": 4096, "method": "faiss-flat", "params": "exact", "status": "failed", "reason": "AttributeError: 'GpuIndexFlat' object has no attribute '_res'."}
+wrote /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-serve-7711705/exp/exp_ivf.json; status counts {'ok': 1, 'failed': 1}

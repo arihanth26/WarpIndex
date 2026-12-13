@@ -1,0 +1,4 @@
+[14:40:32] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-stream-7711702/environment
+[14:40:32] BEGIN 1_exp_streaming: python -m benchmarks.experiments.exp_streaming --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-stream-7711702/exp --device cuda:0
+[14:50:56] END 1_exp_streaming: exit 0
+[14:50:56] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-stream-7711702/exp)

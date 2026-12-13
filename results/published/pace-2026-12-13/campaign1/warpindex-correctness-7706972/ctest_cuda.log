@@ -1,0 +1,13 @@
+Internal ctest changing into directory: /home/hice1/mjadhav6/scratch/WarpIndex/build/cuda-sm70
+Test project /home/hice1/mjadhav6/scratch/WarpIndex/build/cuda-sm70
+    Start 6: test_cuda_device_buffer
+1/2 Test #6: test_cuda_device_buffer ..........   Passed    0.19 sec
+    Start 7: test_cuda_flat_index
+2/2 Test #7: test_cuda_flat_index .............   Passed    0.25 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Label Time Summary:
+cuda    =   0.44 sec*proc (2 tests)
+
+Total Test time (real) =   0.45 sec

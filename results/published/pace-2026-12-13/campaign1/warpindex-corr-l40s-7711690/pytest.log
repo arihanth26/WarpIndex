@@ -1,0 +1,26 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0
+rootdir: /storage/ice1/5/7/mjadhav6/WarpIndex
+configfile: pyproject.toml
+collected 190 items
+
+tests/integration/test_cpp_numpy_crosscheck.py ................          [  8%]
+tests/integration/test_python_interface.py ...                           [ 10%]
+tests/python/test_benchmarks.py ...............................          [ 26%]
+tests/python/test_caching.py ....                                        [ 28%]
+tests/python/test_experiments.py ......                                  [ 31%]
+tests/python/test_flat_index.py ........s.                               [ 36%]
+tests/python/test_flat_index_cuda.py ................................... [ 55%]
+.............................................                            [ 78%]
+tests/python/test_ivf.py .........                                       [ 83%]
+tests/python/test_make_figures.py .                                      [ 84%]
+tests/python/test_phases.py .......s.                                    [ 88%]
+tests/python/test_rag_demo.py .                                          [ 89%]
+tests/python/test_reference.py ..................                        [ 98%]
+tests/python/test_server.py ..                                           [100%]
+
+- generated xml file: /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-corr-l40s-7711690/pytest.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/python/test_flat_index.py:90: CUDA build
+SKIPPED [1] tests/python/test_phases.py:125: CUDA available: covered by the CUDA test
+======================= 188 passed, 2 skipped in 23.14s ========================

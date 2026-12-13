@@ -1,0 +1,22 @@
+============================= test session starts ==============================
+platform linux -- Python 3.9.25, pytest-8.4.2, pluggy-1.6.0
+rootdir: /storage/ice1/5/7/mjadhav6/WarpIndex
+configfile: pyproject.toml
+collected 85 items
+
+tests/integration/test_cpp_numpy_crosscheck.py ................          [ 18%]
+tests/integration/test_python_interface.py s.s                           [ 22%]
+tests/python/test_benchmarks.py ...........................              [ 54%]
+tests/python/test_flat_index.py ssssssssss                               [ 65%]
+tests/python/test_flat_index_cuda.py sssssssssss                         [ 78%]
+tests/python/test_reference.py ..................                        [100%]
+
+- generated xml file: /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-correctness-7706975/pytest.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/integration/test_python_interface.py:9: warpindex native extension not built
+SKIPPED [1] tests/integration/test_python_interface.py:31: warpindex native extension not built
+SKIPPED [7] tests/python/test_flat_index.py: warpindex native extension not built
+SKIPPED [3] tests/python/test_flat_index.py:28: warpindex native extension not built
+SKIPPED [9] tests/python/test_flat_index_cuda.py:40: warpindex native extension not built
+SKIPPED [2] tests/python/test_flat_index_cuda.py: warpindex native extension not built
+======================== 62 passed, 23 skipped in 0.65s ========================

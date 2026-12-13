@@ -1,0 +1,7 @@
+profile=smoke experiments=6 backends=['numpy-flat', 'warpindex-flat-cpu', 'warpindex-flat-cuda']
+  smoke          n=10000     d=128   l2             batch=1    k=10   est_host=  0.36 GiB  run
+  smoke          n=10000     d=128   l2             batch=32   k=10   est_host=  0.36 GiB  run
+  smoke          n=10000     d=128   inner_product  batch=1    k=10   est_host=  0.36 GiB  run
+  smoke          n=10000     d=128   inner_product  batch=32   k=10   est_host=  0.36 GiB  run
+  smoke          n=10000     d=128   cosine         batch=1    k=10   est_host=  0.36 GiB  run
+  smoke          n=10000     d=128   cosine         batch=32   k=10   est_host=  0.36 GiB  run

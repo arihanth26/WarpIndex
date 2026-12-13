@@ -1,0 +1,13 @@
+tab_ivf <- /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-synth-7711698/exp/exp_ivf.json
+tab_ivf <- /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-serve-7711705/exp/exp_ivf.json
+tab_ivf <- /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-real-7711699/exp/exp_ivf.json
+tab_flat <- /home/hice1/mjadhav6/scratch/WarpIndex/results/pace/warpindex-single-gpu-7707009/raw/20261212T194745Z-ee8fb5.json
+tab_flat <- /home/hice1/mjadhav6/scratch/WarpIndex/results/pace/warpindex-single-gpu-7707008/raw/20261212T193812Z-42c7f1.json
+pareto <- /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-synth-7711698/exp/exp_ivf.json
+pareto <- /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-serve-7711705/exp/exp_ivf.json
+pareto <- /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-real-7711699/exp/exp_ivf.json
+fig_adaptive <- /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-adapt-7711700/exp/exp_adaptive.json
+fig_filter <- /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-filter-7711701/exp/exp_filter.json
+fig_streaming <- /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-stream-7711702/exp/exp_streaming.json
+fig_cache <- /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-cache-7711703/exp/exp_cache.json
+fig_scaling <- /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-scale-7711704/exp/exp_scaling.json

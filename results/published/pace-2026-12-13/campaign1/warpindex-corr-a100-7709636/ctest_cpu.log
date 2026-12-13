@@ -1,0 +1,24 @@
+Internal ctest changing into directory: /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm80
+Test project /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm80
+    Start 1: test_distances
+1/7 Test #1: test_distances ...................   Passed    0.02 sec
+    Start 2: test_cpu_flat_index
+2/7 Test #2: test_cpu_flat_index ..............   Passed    0.01 sec
+    Start 3: test_api
+3/7 Test #3: test_api .........................   Passed    0.01 sec
+    Start 4: test_sharded
+4/7 Test #4: test_sharded .....................   Passed    0.04 sec
+    Start 5: test_ivf
+5/7 Test #5: test_ivf .........................   Passed    0.17 sec
+    Start 6: example_quickstart_cpu
+6/7 Test #6: example_quickstart_cpu ...........   Passed    0.03 sec
+    Start 7: python_cpp_numpy_crosscheck
+7/7 Test #7: python_cpp_numpy_crosscheck ......   Passed    2.74 sec
+
+100% tests passed, 0 tests failed out of 7
+
+Label Time Summary:
+cpu       =   3.02 sec*proc (7 tests)
+python    =   2.74 sec*proc (1 test)
+
+Total Test time (real) =   3.03 sec

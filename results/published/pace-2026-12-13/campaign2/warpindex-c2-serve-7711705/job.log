@@ -1,0 +1,8 @@
+[14:28:26] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-serve-7711705/environment
+[14:28:26] BEGIN service: python -
+[14:28:28] END service: exit 0
+[14:28:28] BEGIN rag: python examples/rag_demo.py --corpus docs --device cuda:0 --hashing --json --query How does the bitonic top-k selection work? --query What does the streaming index do?
+[14:28:29] END rag: exit 0
+[14:28:30] BEGIN exp_sift_flat: python -m benchmarks.experiments.exp_ivf --dataset sift-128-euclidean --device cuda:0 --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-serve-7711705/exp --methods warpindex-flat,faiss-flat
+[14:33:10] END exp_sift_flat: exit 0
+[14:33:10] service smoke status: 0

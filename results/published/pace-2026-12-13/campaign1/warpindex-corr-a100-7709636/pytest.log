@@ -1,0 +1,33 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0
+rootdir: /storage/ice1/5/7/mjadhav6/WarpIndex
+configfile: pyproject.toml
+collected 167 items
+
+tests/integration/test_cpp_numpy_crosscheck.py ................          [  9%]
+tests/integration/test_python_interface.py ...                           [ 11%]
+tests/python/test_benchmarks.py ...............................          [ 29%]
+tests/python/test_flat_index.py ........s.                               [ 35%]
+tests/python/test_flat_index_cuda.py ................................... [ 56%]
+.....................................F.......                            [ 83%]
+tests/python/test_ivf.py .........                                       [ 89%]
+tests/python/test_reference.py ..................                        [100%]
+
+=================================== FAILURES ===================================
+_______________________ test_gpu_tiling_small_workspace ________________________
+
+    def test_gpu_tiling_small_workspace():
+        rng = np.random.default_rng(0)
+        base = rng.uniform(-1, 1, (3000, 32)).astype(np.float32)
+        q = rng.uniform(-1, 1, (64, 32)).astype(np.float32)
+        idx = warpindex.FlatIndex(dimension=32, metric="l2", device="cuda:0", max_workspace_bytes=1 << 19)
+        idx.add(base)
+        s, i = idx.search(q, k=10, collect_timings=True)
+>       assert idx.last_timings["num_tiles"] > 1
+E       assert 1 > 1
+
+tests/python/test_flat_index_cuda.py:62: AssertionError
+- generated xml file: /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-corr-a100-7709636/pytest.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/python/test_flat_index.py:90: CUDA build
+================== 1 failed, 165 passed, 1 skipped in 12.24s ===================

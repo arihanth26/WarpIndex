@@ -1,0 +1,30 @@
+-- The CXX compiler identification is GNU 12.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-11.3.1/gcc-12.3.0-ukkkutsxfl5kpnnaxflpkq2jtliwthfz/bin/g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Looking for a CUDA compiler
+-- Looking for a CUDA compiler - /usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-11.3.1/cuda-12.6.1-cu7yzjlutjf36tdszcz65iva7h3skek5/bin/nvcc
+-- The CUDA compiler identification is NVIDIA 12.6.68 with host compiler GNU 12.3.0
+-- Detecting CUDA compiler ABI info
+-- Detecting CUDA compiler ABI info - done
+-- Check for working CUDA compiler: /usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-11.3.1/cuda-12.6.1-cu7yzjlutjf36tdszcz65iva7h3skek5/bin/nvcc - skipped
+-- Detecting CUDA compile features
+-- Detecting CUDA compile features - done
+-- Found CUDAToolkit: /usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-11.3.1/cuda-12.6.1-cu7yzjlutjf36tdszcz65iva7h3skek5/targets/x86_64-linux/include (found suitable version "12.6.68", minimum required is "11.0")
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- WarpIndex: CUDA 12.6.68, architectures: 70
+CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:233 (message):
+  Could NOT find Python (missing: Python_INCLUDE_DIRS Development.Module)
+  (found suitable version "3.9.25", minimum required is "3.9")
+Call Stack (most recent call first):
+  /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:603 (_FPHSA_FAILURE_MESSAGE)
+  /usr/share/cmake/Modules/FindPython/Support.cmake:4000 (find_package_handle_standard_args)
+  /usr/share/cmake/Modules/FindPython.cmake:631 (include)
+  src/bindings/CMakeLists.txt:10 (find_package)
+
+
+-- Configuring incomplete, errors occurred!

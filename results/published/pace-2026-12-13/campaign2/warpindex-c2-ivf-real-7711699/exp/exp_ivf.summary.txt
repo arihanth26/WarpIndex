@@ -1,0 +1,54 @@
+method                   params               recall  qps        latency_p50_ms  build_s  device_bytes
+warpindex-flat           exact                1       9232       27.53           0.2866   492341824   
+warpindex-ivf-flat       nprobe=1             0.3212  1.227e+05  2.031           5.203    494078536   
+warpindex-ivf-flat       nprobe=2             0.438   1.129e+05  2.216           5.203    494078536   
+warpindex-ivf-flat       nprobe=4             0.546   1.088e+05  2.304           5.203    494078536   
+warpindex-ivf-flat       nprobe=8             0.6509  9.996e+04  2.505           5.203    494078536   
+warpindex-ivf-flat       nprobe=16            0.7381  8.198e+04  3.07            5.203    494078536   
+warpindex-ivf-flat       nprobe=32            0.8103  6.235e+04  4.048           5.203    494078536   
+warpindex-ivf-flat       nprobe=64            0.8684  4.366e+04  5.797           5.203    494078536   
+warpindex-ivf-flat       nprobe=128           0.9176  2.977e+04  8.558           5.203    494078536   
+warpindex-ivf-flat-fp16  nprobe=1             0.3212  1.289e+05  1.939           6.22     257375736   
+warpindex-ivf-flat-fp16  nprobe=2             0.4379  1.152e+05  2.175           6.22     257375736   
+warpindex-ivf-flat-fp16  nprobe=4             0.546   1.101e+05  2.274           6.22     257375736   
+warpindex-ivf-flat-fp16  nprobe=8             0.6508  1.013e+05  2.474           6.22     257375736   
+warpindex-ivf-flat-fp16  nprobe=16            0.738   8.34e+04   3.019           6.22     257375736   
+warpindex-ivf-flat-fp16  nprobe=32            0.8102  6.346e+04  3.971           6.22     257375736   
+warpindex-ivf-flat-fp16  nprobe=64            0.8683  4.462e+04  5.674           6.22     257375736   
+warpindex-ivf-flat-fp16  nprobe=128           0.9174  3.076e+04  8.276           6.22     257375736   
+warpindex-ivf-pq-m10     nprobe=1,rerank=0    0.1726  1.477e+05  1.689           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=1,rerank=8    0.2987  1.817e+04  13.95           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=2,rerank=0    0.2072  1.366e+05  1.826           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=2,rerank=8    0.3881  1.772e+04  14.35           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=4,rerank=0    0.2314  1.333e+05  1.873           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=4,rerank=8    0.4621  1.785e+04  14.26           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=8,rerank=0    0.2446  1.168e+05  2.149           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=8,rerank=8    0.511   1.648e+04  15.4            17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=16,rerank=0   0.2537  1.023e+05  2.452           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=16,rerank=8   0.5427  1.708e+04  14.85           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=32,rerank=0   0.258   8.005e+04  3.149           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=32,rerank=8   0.5619  1.531e+04  15.72           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=64,rerank=0   0.2608  5.741e+04  4.415           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=64,rerank=8   0.5731  1.516e+04  16.76           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=128,rerank=0  0.2622  4.231e+04  6.011           17.64    29514820    
+warpindex-ivf-pq-m10     nprobe=128,rerank=8  0.5803  1.329e+04  19.2            17.64    29514820    
+warpindex-ivf-pq-m25     nprobe=1,rerank=0    0.2804  1.479e+05  1.689           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=1,rerank=8    0.3216  1.84e+04   13.77           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=2,rerank=0    0.365   1.362e+05  1.831           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=2,rerank=8    0.4387  1.81e+04   13.98           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=4,rerank=0    0.4373  1.318e+05  1.896           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=4,rerank=8    0.5536  1.818e+04  14              34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=8,rerank=0    0.4894  1.143e+05  2.192           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=8,rerank=8    0.6532  1.784e+04  14.24           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=16,rerank=0   0.5279  1.005e+05  2.496           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=16,rerank=8   0.7357  1.729e+04  14.75           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=32,rerank=0   0.5544  7.776e+04  3.241           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=32,rerank=8   0.8016  1.643e+04  15.45           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=64,rerank=0   0.5732  5.53e+04   4.583           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=64,rerank=8   0.8564  1.493e+04  17              34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=128,rerank=0  0.5875  4.002e+04  6.356           34.17    47267530    
+warpindex-ivf-pq-m25     nprobe=128,rerank=8  0.8989  1.361e+04  18.71           34.17    47267530    
+[failed] faiss-flat exact: AttributeError: 'GpuIndexFlat' object has no attribute '_res'.
+[failed] faiss-ivf-flat : AttributeError: 'GpuIndexIVFFlat' object has no attribute '_res'.
+[failed] faiss-ivf-pq-m10 : RuntimeError: Error in void faiss::gpu::GpuIndexIVFPQ::verifyPQSettings_() const at /project/faiss/faiss/gpu/GpuIndexIVFPQ.cu:580: Error: 'i
+[failed] faiss-ivf-pq-m25 : RuntimeError: Error in void faiss::gpu::GpuIndexIVFPQ::verifyPQSettings_() const at /project/faiss/faiss/gpu/GpuIndexIVFPQ.cu:580: Error: 'i

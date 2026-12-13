@@ -1,0 +1,57 @@
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n10000-d128/k10/b32 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n10000-d128/k10/b32 
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n10000-d128/k10/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n10000-d128/k10/b32 faiss is not installed (No module named 'faiss')
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n100000-d128/k10/b32 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n100000-d128/k10/b32 
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n100000-d128/k10/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n100000-d128/k10/b32 faiss is not installed (No module named 'faiss')
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/cosine-n1000000-d128/k10/b32 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/cosine-n1000000-d128/k10/b32 
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/cosine-n1000000-d128/k10/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/cosine-n1000000-d128/k10/b32 faiss is not installed (No module named 'faiss')
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/inner_product-n1000000-d128/k10/b32 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/inner_product-n1000000-d128/k10/b32 
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/inner_product-n1000000-d128/k10/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/inner_product-n1000000-d128/k10/b32 faiss is not installed (No module named 'faiss')
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n1000000-d128/k10/b32 
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n1000000-d128/k10/b1 
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n1000000-d128/k10/b8 
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n1000000-d128/k10/b128 
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n1000000-d128/k10/b512 
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n1000000-d128/k1/b32 
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n1000000-d128/k100/b32 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n1000000-d128/k10/b32 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n1000000-d128/k10/b1 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n1000000-d128/k10/b8 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n1000000-d128/k10/b128 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n1000000-d128/k10/b512 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n1000000-d128/k1/b32 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n1000000-d128/k100/b32 
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n1000000-d128/k10/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n1000000-d128/k10/b1 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n1000000-d128/k10/b8 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n1000000-d128/k10/b128 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n1000000-d128/k10/b512 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n1000000-d128/k1/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n1000000-d128/k100/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n1000000-d128/k10/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n1000000-d128/k10/b1 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n1000000-d128/k10/b8 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n1000000-d128/k10/b128 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n1000000-d128/k10/b512 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n1000000-d128/k1/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n1000000-d128/k100/b32 faiss is not installed (No module named 'faiss')
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n100000-d384/k10/b32 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n100000-d384/k10/b32 
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n100000-d384/k10/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n100000-d384/k10/b32 faiss is not installed (No module named 'faiss')
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n100000-d768/k10/b32 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n100000-d768/k10/b32 
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n100000-d768/k10/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n100000-d768/k10/b32 faiss is not installed (No module named 'faiss')
+[         ok] 20261212T194745Z-ee8fb5/numpy-flat/l2-n100000-d1536/k10/b32 
+[         ok] 20261212T194745Z-ee8fb5/warpindex-flat-cuda/l2-n100000-d1536/k10/b32 
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-gpu/l2-n100000-d1536/k10/b32 faiss is not installed (No module named 'faiss')
+[unavailable] 20261212T194745Z-ee8fb5/faiss-flat-cpu/l2-n100000-d1536/k10/b32 faiss is not installed (No module named 'faiss')
+wrote /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-single-gpu-7707009/raw/20261212T194745Z-ee8fb5.json and /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-single-gpu-7707009/raw/20261212T194745Z-ee8fb5.csv; record status counts: {'ok': 28, 'unavailable': 28}

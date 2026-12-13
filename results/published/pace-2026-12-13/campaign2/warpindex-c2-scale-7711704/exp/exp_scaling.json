@@ -1,0 +1,159 @@
+{
+ "experiment": "exp_scaling",
+ "args": {
+  "out": "/home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-scale-7711704/exp",
+  "device": "cuda:0",
+  "dataset": "synthetic",
+  "n": 16000000,
+  "d": 128,
+  "nq": 2000,
+  "k": 10,
+  "batch": 256,
+  "reps": 3,
+  "quick": false
+ },
+ "git_commit": "05544cf37bca5d1c013de5524e7a488adc8f547c",
+ "git_dirty": false,
+ "hardware": {
+  "hostname": "atl1-1-03-012-18-0.pace.gatech.edu",
+  "cpu": "Intel(R) Xeon(R) Platinum 8462Y+",
+  "logical_cpus": 64,
+  "slurm_cpus_per_task": "16",
+  "ram_bytes": 2163633549312,
+  "gpu": "NVIDIA H100 80GB HBM3, NVIDIA H100 80GB HBM3, NVIDIA H100 80GB HBM3, NVIDIA H100 80GB HBM3",
+  "gpus": [
+   {
+    "index": 0,
+    "name": "NVIDIA H100 80GB HBM3",
+    "memory_total_mib": 81559,
+    "memory_free_mib": 81124,
+    "driver": "615.71.09",
+    "compute_capability": "9.0"
+   },
+   {
+    "index": 1,
+    "name": "NVIDIA H100 80GB HBM3",
+    "memory_total_mib": 81559,
+    "memory_free_mib": 81124,
+    "driver": "615.71.09",
+    "compute_capability": "9.0"
+   },
+   {
+    "index": 2,
+    "name": "NVIDIA H100 80GB HBM3",
+    "memory_total_mib": 81559,
+    "memory_free_mib": 81124,
+    "driver": "615.71.09",
+    "compute_capability": "9.0"
+   },
+   {
+    "index": 3,
+    "name": "NVIDIA H100 80GB HBM3",
+    "memory_total_mib": 81559,
+    "memory_free_mib": 81124,
+    "driver": "615.71.09",
+    "compute_capability": "9.0"
+   }
+  ],
+  "cuda_visible_devices": "0,1,2,3"
+ },
+ "software": {
+  "python": "3.11.9",
+  "numpy": "2.4.6",
+  "platform": "Linux-5.14.0-687.64.1.el9_8.x86_64-x86_64-with-glibc2.34",
+  "nvcc": "Build cuda_12.6.r12.6/compiler.34714021_0",
+  "warpindex": "0.1.0",
+  "warpindex_cuda": true,
+  "faiss": "1.14.1",
+  "slurm_job_id": "7711704",
+  "warpindex_native": true
+ },
+ "started": 1797173525.567903,
+ "records": [
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 1,
+   "mode": "shard",
+   "method": "shard",
+   "params": "G=1",
+   "qps": 695.8464400127326,
+   "latency_p50_ms": 1471.573045477271,
+   "latency_p99_ms": 1471.7133562872186,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 1,
+   "mode": "replicate",
+   "method": "replicate",
+   "params": "G=1",
+   "qps": 695.8157374920081,
+   "latency_p50_ms": 1471.63933259435,
+   "latency_p99_ms": 1471.8392990343273,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 2,
+   "mode": "shard",
+   "method": "shard",
+   "params": "G=2",
+   "qps": 1379.0977707022932,
+   "latency_p50_ms": 742.2536364756525,
+   "latency_p99_ms": 745.0954517442733,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 2,
+   "mode": "replicate",
+   "method": "replicate",
+   "params": "G=2",
+   "qps": 1379.7053757646675,
+   "latency_p50_ms": 742.1886075753719,
+   "latency_p99_ms": 742.4866596702486,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 4,
+   "mode": "shard",
+   "method": "shard",
+   "params": "G=4",
+   "qps": 2737.724356366223,
+   "latency_p50_ms": 374.0404425188899,
+   "latency_p99_ms": 374.3847084278241,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 4,
+   "mode": "replicate",
+   "method": "replicate",
+   "params": "G=4",
+   "qps": 2741.3952435719766,
+   "latency_p50_ms": 373.5132231377065,
+   "latency_p99_ms": 373.7353911623359,
+   "status": "ok"
+  }
+ ],
+ "finished": 1797173664.0542567
+}

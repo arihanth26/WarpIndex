@@ -1,0 +1,11 @@
+{'name': 'g', 'type': 'FlatIndex'}
+{'size': 20000}
+{'path': '/tmp/tmp1wssr8uk/g.widx'}
+# TYPE warpindex_requests_total counter
+warpindex_requests_total{route="/collections",status="200"} 1
+warpindex_requests_total{route="/collections/*/add",status="200"} 1
+warpindex_requests_total{route="/collections/*/save",status="200"} 1
+warpindex_requests_total{route="/collections/*/search",status="200"} 1
+# TYPE warpindex_request_seconds histogram
+warpindex_request_seconds_bucket{route="/collec
+service smoke OK

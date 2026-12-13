@@ -1,0 +1,4 @@
+[14:54:33] BEGIN figures: python scripts/paper/make_figures.py /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace /home/hice1/mjadhav6/scratch/WarpIndex/results/pace --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-paper-7711706/paper
+[14:54:43] END figures: exit 0
+[14:54:43] pdflatex not available on the node: figures/tables only (compile docs/paper/main.tex elsewhere)
+[14:54:43] paper inputs in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-paper-7711706/paper and docs/paper/generated

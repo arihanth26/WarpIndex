@@ -1,0 +1,43 @@
+indexed 208 passages from docs with hashing-1024 on cuda:0
+[
+  {
+    "query": "How does the bitonic top-k selection work?",
+    "hits": [
+      {
+        "score": 0.22866949439048767,
+        "source": "architecture/CUDA_KERNEL_DESIGN.md",
+        "text": "large | Kernel time vs `d` | | 4 \u2705 | **Warp-level Top-K** (done as the bitonic chunk select: Top-K \u22486\u00d7 faster): each warp keeps a sorted register queue of size `k \u2264 32\u00b7m` and merges candidates with shuffles (bitonic merge) | Removes the full sort; O(n) selection with a small constant | Top-K time vs `k`, `n` | | 5 | **Block-level merge:** per-warp lists merged in shared memory; bank-conflict-free layout (padding / swizzle) | Supports larger `k`; fewer global writes | Bank-conflict metrics | | 6 \ud83e\uddea | **Fused distance + Top-K** (written as step 3, awaiting GPU validation): scores never leave registers or shared memory; one pass produces per-block candidates, then a small merge | Workspace O(nq\u00b7k\u00b7blocks)"
+      },
+      {
+        "score": 0.1543487310409546,
+        "source": "PHASES.md",
+        "text": "# Service and RAG demo python -m warpindex.server --port 8080 --data-dir ./collections --device cuda:0 python examples/rag_demo.py --corpus docs --query \"How does fused Top-K work?\""
+      },
+      {
+        "score": 0.1340791881084442,
+        "source": "architecture/INDEX_INTERFACE.md",
+        "text": "- **Tie-break:** equal FP32 scores are ordered by ascending ID. This is independent of insertion order. `-0.0` and `+0.0` count as equal. This makes results deterministic across runs, batch sizes and backends, up to the floating-point differences described below. - **Top-K:** row *q* holds the best `min(k, ntotal)` neighbours of query *q*, best first. - **`k > ntotal`:** the remaining slots hold `(worst_score, -1)`, where `worst_score` is `+inf` for L2 and `-inf` for the similarity metrics. The output shape is always `nq \u00d7 k`. - **Empty index:** searching is not an error. Every slot is padding. - **Zero queries:** returns an empty `0 \u00d7 k` result."
+      }
+    ]
+  },
+  {
+    "query": "What does the streaming index do?",
+    "hits": [
+      {
+        "score": 0.20727786421775818,
+        "source": "architecture/INDEX_INTERFACE.md",
+        "text": "**Automatic IDs:** `add()` without IDs assigns consecutive IDs starting at `max(stored ID) + 1`, or at 0 for an empty index. `reset()` clears vectors and IDs."
+      },
+      {
+        "score": 0.19793862104415894,
+        "source": "paper/generated/README.md",
+        "text": "Built by `scripts/paper/make_figures.py` from measured results. Do not edit by hand."
+      },
+      {
+        "score": 0.17559097707271576,
+        "source": "PHASES.md",
+        "text": "# WarpIndex phases: what exists, how to run it, what validates it"
+      }
+    ]
+  }
+]

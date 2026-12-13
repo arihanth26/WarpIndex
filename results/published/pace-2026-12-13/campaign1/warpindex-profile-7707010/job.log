@@ -1,0 +1,5 @@
+[19:38:13] environment captured in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-profile-7707010/environment
+[19:38:13] BEGIN nsys: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/profiling/nsys_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex/build/cuda-sm90-py/benchmarks/warpindex_flat_bench --device cuda:0 --n 1000000 --d 128 --nq 256 --batch 32 --k 10 --warmup 2 --reps 1
+[19:38:20] END nsys: exit 0
+[19:38:20] BEGIN ncu: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/profiling/ncu_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex/build/cuda-sm90-py/benchmarks/warpindex_flat_bench --device cuda:0 --n 1000000 --d 128 --nq 256 --batch 32 --k 10 --warmup 2 --reps 1 --warmup 0 --reps 1
+[19:38:33] END ncu: exit 1

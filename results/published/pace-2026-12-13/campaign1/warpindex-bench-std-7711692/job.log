@@ -1,0 +1,5 @@
+[14:07:28] environment captured in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-bench-std-7711692/environment
+[14:07:28] BEGIN plan: python -m benchmarks.runners.run_benchmark --profile standard --output /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-bench-std-7711692/raw --verbose --dry-run
+[14:07:29] END plan: exit 0
+[14:07:29] BEGIN benchmark: python -m benchmarks.runners.run_benchmark --profile standard --output /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-bench-std-7711692/raw --verbose
+[14:07:39] END benchmark: exit 134

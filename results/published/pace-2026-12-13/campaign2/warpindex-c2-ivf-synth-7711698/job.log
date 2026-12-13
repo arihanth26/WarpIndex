@@ -1,0 +1,4 @@
+[14:27:00] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-synth-7711698/environment
+[14:27:00] BEGIN 1_exp_ivf: python -m benchmarks.experiments.exp_ivf --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-synth-7711698/exp --device cuda:0
+[14:33:20] END 1_exp_ivf: exit 0
+[14:33:20] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-ivf-synth-7711698/exp)

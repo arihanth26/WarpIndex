@@ -1,0 +1,96 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/hice1/mjadhav6/scratch/WarpIndex-c2
+configfile: pyproject.toml
+collected 190 items
+
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/integration/test_cpp_numpy_crosscheck.py . [  0%]
+...............                                                          [  8%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/integration/test_python_interface.py . [  8%]
+..                                                                       [ 10%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_benchmarks.py . [ 10%]
+..............................                                           [ 26%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_caching.py . [ 26%]
+...                                                                      [ 28%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_experiments.py . [ 28%]
+..F..                                                                    [ 31%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_flat_index.py . [ 32%]
+.......s.                                                                [ 36%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_flat_index_cuda.py . [ 37%]
+.......................................................................F [ 75%]
+.......                                                                  [ 78%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_ivf.py . [ 79%]
+........                                                                 [ 83%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_make_figures.py . [ 84%]
+                                                                         [ 84%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_phases.py . [ 84%]
+......s.                                                                 [ 88%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_rag_demo.py . [ 89%]
+                                                                         [ 89%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_reference.py . [ 90%]
+.................                                                        [ 98%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_server.py . [ 99%]
+.                                                                        [100%]
+
+=================================== FAILURES ===================================
+__________________________ test_quick[exp_streaming] ___________________________
+
+name = 'exp_streaming'
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_streaming_0')
+
+    @pytest.mark.parametrize("name", EXPERIMENTS)
+    def test_quick(name, tmp_path):
+        if not warpindex.native_available():
+            pytest.skip("native extension not built")
+        import importlib
+    
+        mod = importlib.import_module(f"benchmarks.experiments.{name}")
+>       mod.main(["--quick", "--device", "cpu", "--out", str(tmp_path)])
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_experiments.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+argv = ['--quick', '--device', 'cpu', '--out', '/tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_streaming_0']
+
+    def main(argv=None):
+        p = parser(__doc__)
+        p.add_argument("--sizes", default="2000000,8000000,32000000")
+        p.add_argument("--chunks", default="262144,1048576,4194304")
+        p.add_argument("--file-dir", default=None, help="directory for the file tier (default: $TMPDIR)")
+        a = p.parse_args(argv)
+        import warpindex
+    
+        rec = Recorder("exp_streaming", a)
+        if not cuda_available():
+            rec.run({"method": "streaming"}, lambda: (_ for _ in ()).throw(Skip("needs a CUDA build and GPU")))
+            rec.write(["method"])
+            return
+        d, k = a.d, a.k
+        sizes = [int(s) for s in a.sizes.split(",")]
+        chunks = [int(c) for c in a.chunks.split(",")]
+        if a.quick:
+            sizes, chunks, a.nq, a.reps = [50000], [8192], 64, 1
+        q = np.random.default_rng(1).uniform(-1, 1, (a.nq, d)).astype(np.float32)
+>       dev = int(a.device.split(":")[1])
+                  ^^^^^^^^^^^^^^^^^^^^^^
+E       IndexError: list index out of range
+
+benchmarks/experiments/exp_streaming.py:46: IndexError
+_______________________ test_gpu_tiling_small_workspace ________________________
+
+    def test_gpu_tiling_small_workspace():
+        rng = np.random.default_rng(0)
+        base = rng.uniform(-1, 1, (3000, 32)).astype(np.float32)
+        q = rng.uniform(-1, 1, (64, 32)).astype(np.float32)
+        idx = warpindex.FlatIndex(dimension=32, metric="l2", device="cuda:0", max_workspace_bytes=1 << 19)
+        idx.add(base)
+        s, i = idx.search(q, k=10, collect_timings=True)
+>       assert idx.last_timings["num_tiles"] > 1
+E       assert 1 > 1
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_flat_index_cuda.py:62: AssertionError
+- generated xml file: /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-corr-v100-7711565/pytest.xml -
+=========================== short test summary info ============================
+SKIPPED [1] ../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_flat_index.py:90: CUDA build
+SKIPPED [1] ../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_phases.py:125: CUDA available: covered by the CUDA test
+================== 2 failed, 186 passed, 2 skipped in 28.89s ===================

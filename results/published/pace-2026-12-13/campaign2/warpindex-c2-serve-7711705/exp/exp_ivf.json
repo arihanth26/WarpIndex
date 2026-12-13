@@ -1,0 +1,89 @@
+{
+ "experiment": "exp_ivf",
+ "args": {
+  "out": "/home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-serve-7711705/exp",
+  "device": "cuda:0",
+  "dataset": "sift-128-euclidean",
+  "n": 1000000,
+  "d": 128,
+  "nq": 2000,
+  "k": 10,
+  "batch": 256,
+  "reps": 3,
+  "quick": false,
+  "nlist": 0,
+  "nprobes": "1,2,4,8,16,32,64,128",
+  "rerank": 8,
+  "methods": "warpindex-flat,faiss-flat"
+ },
+ "git_commit": "05544cf37bca5d1c013de5524e7a488adc8f547c",
+ "git_dirty": false,
+ "hardware": {
+  "hostname": "atl1-1-03-012-28-0.pace.gatech.edu",
+  "cpu": "Intel(R) Xeon(R) Platinum 8462Y+",
+  "logical_cpus": 64,
+  "slurm_cpus_per_task": "8",
+  "ram_bytes": 2163633553408,
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpus": [
+   {
+    "index": 0,
+    "name": "NVIDIA H100 80GB HBM3",
+    "memory_total_mib": 81559,
+    "memory_free_mib": 81124,
+    "driver": "615.71.09",
+    "compute_capability": "9.0"
+   }
+  ],
+  "cuda_visible_devices": "0"
+ },
+ "software": {
+  "python": "3.11.9",
+  "numpy": "2.4.6",
+  "platform": "Linux-5.14.0-687.64.1.el9_8.x86_64-x86_64-with-glibc2.34",
+  "nvcc": "Build cuda_12.6.r12.6/compiler.34714021_0",
+  "warpindex": "0.1.0",
+  "warpindex_cuda": true,
+  "faiss": "1.14.1",
+  "slurm_job_id": "7711705",
+  "warpindex_native": true
+ },
+ "started": 1797172112.9099476,
+ "records": [
+  {
+   "dataset": "sift-128-euclidean",
+   "n": 1000000,
+   "d": 128,
+   "metric": "l2",
+   "k": 10,
+   "batch": 256,
+   "device": "cuda:0",
+   "nlist": 4096,
+   "method": "warpindex-flat",
+   "params": "exact",
+   "qps": 10266.616031240537,
+   "latency_p50_ms": 24.698551511391997,
+   "latency_p99_ms": 24.962128037586808,
+   "recall": 1.0,
+   "build_s": 0.25984232500195503,
+   "device_bytes": 524000000,
+   "status": "ok"
+  },
+  {
+   "dataset": "sift-128-euclidean",
+   "n": 1000000,
+   "d": 128,
+   "metric": "l2",
+   "k": 10,
+   "batch": 256,
+   "device": "cuda:0",
+   "nlist": 4096,
+   "method": "faiss-flat",
+   "params": "exact",
+   "status": "failed",
+   "reason": "AttributeError: 'GpuIndexFlat' object has no attribute '_res'.",
+   "trace": "Traceback (most recent call last):\n  File \"/storage/ice1/5/7/mjadhav6/WarpIndex-c2/benchmarks/experiments/common.py\", line 115, in run\n    rec.update(fn())\n               ^^^^\n  File \"/storage/ice1/5/7/mjadhav6/WarpIndex-c2/benchmarks/experiments/exp_ivf.py\", line 153, in ff\n    idx, build = faiss_index(\"flat\")\n                 ^^^^^^^^^^^^^^^^^^^\n  File \"/storage/ice1/5/7/mjadhav6/WarpIndex-c2/benchmarks/experiments/exp_ivf.py\", line 136, in faiss_index\n    idx._res = res\n    ^^^^^^^^\nAttributeError: 'GpuIndexFlat' object has no attribute '_res'.\n"
+  }
+ ],
+ "finished": 1797172389.8307226
+}

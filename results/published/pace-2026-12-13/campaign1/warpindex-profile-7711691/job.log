@@ -1,0 +1,18 @@
+[00:54:36] environment captured in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-profile-7711691/environment
+[00:54:36] BEGIN nsys_tiled_fused: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/profiling/nsys_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm90/benchmarks/warpindex_flat_bench --device cuda:0 --kernel tiled --topk fused --n 1000000 --d 128 --nq 256 --batch 32 --k 10 --warmup 2 --reps 1
+[00:54:44] END nsys_tiled_fused: exit 0
+[00:54:44] BEGIN ncu_tiled_fused: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/profiling/ncu_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm90/benchmarks/warpindex_flat_bench --device cuda:0 --kernel tiled --topk fused --n 1000000 --d 128 --nq 256 --batch 32 --k 10 --warmup 2 --reps 1 --warmup 0 --reps 1
+[00:54:54] END ncu_tiled_fused: exit 0
+[00:54:54] BEGIN nsys_tiled_bitonic: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/profiling/nsys_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm90/benchmarks/warpindex_flat_bench --device cuda:0 --kernel tiled --topk bitonic --n 1000000 --d 128 --nq 256 --batch 32 --k 10 --warmup 2 --reps 1
+[00:54:59] END nsys_tiled_bitonic: exit 0
+[00:54:59] BEGIN ncu_tiled_bitonic: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/profiling/ncu_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm90/benchmarks/warpindex_flat_bench --device cuda:0 --kernel tiled --topk bitonic --n 1000000 --d 128 --nq 256 --batch 32 --k 10 --warmup 2 --reps 1 --warmup 0 --reps 1
+[00:55:09] END ncu_tiled_bitonic: exit 0
+[00:55:09] BEGIN nsys_tiled_sort: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/profiling/nsys_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm90/benchmarks/warpindex_flat_bench --device cuda:0 --kernel tiled --topk sort --n 1000000 --d 128 --nq 256 --batch 32 --k 10 --warmup 2 --reps 1
+[00:55:15] END nsys_tiled_sort: exit 0
+[00:55:15] BEGIN ncu_tiled_sort: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/profiling/ncu_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm90/benchmarks/warpindex_flat_bench --device cuda:0 --kernel tiled --topk sort --n 1000000 --d 128 --nq 256 --batch 32 --k 10 --warmup 2 --reps 1 --warmup 0 --reps 1
+[00:55:25] END ncu_tiled_sort: exit 0
+[00:55:25] BEGIN nsys_naive_sort: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/profiling/nsys_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm90/benchmarks/warpindex_flat_bench --device cuda:0 --kernel naive --topk sort --n 1000000 --d 128 --nq 256 --batch 32 --k 10 --warmup 2 --reps 1
+[00:55:31] END nsys_naive_sort: exit 0
+[00:55:31] BEGIN ncu_naive_sort: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/profiling/ncu_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex/build/camp-sm90/benchmarks/warpindex_flat_bench --device cuda:0 --kernel naive --topk sort --n 1000000 --d 128 --nq 256 --batch 32 --k 10 --warmup 2 --reps 1 --warmup 0 --reps 1
+[00:55:42] END ncu_naive_sort: exit 0
+[00:55:42] profiles in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-profile-7711691/profiles

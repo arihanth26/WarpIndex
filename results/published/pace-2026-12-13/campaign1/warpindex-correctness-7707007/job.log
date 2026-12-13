@@ -1,0 +1,10 @@
+[19:37:12] environment captured in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-correctness-7707007/environment
+[19:37:12] BEGIN build: /storage/ice1/5/7/mjadhav6/WarpIndex/scripts/pace/build_cuda.sh
+[19:37:34] END build: exit 0
+[19:37:34] BEGIN ctest_cpu: ctest --test-dir /home/hice1/mjadhav6/scratch/WarpIndex/build/cuda-sm90-py -L cpu --output-on-failure
+[19:37:35] END ctest_cpu: exit 0
+[19:37:35] BEGIN ctest_cuda: ctest --test-dir /home/hice1/mjadhav6/scratch/WarpIndex/build/cuda-sm90-py -L cuda --output-on-failure
+[19:37:37] END ctest_cuda: exit 0
+[19:37:37] BEGIN pytest: env PYTHONPATH=/storage/ice1/5/7/mjadhav6/WarpIndex/python:/storage/ice1/5/7/mjadhav6/WarpIndex WARPINDEX_REFERENCE_CLI=/home/hice1/mjadhav6/scratch/WarpIndex/build/cuda-sm90-py/tests/warpindex_reference_cli python -m pytest -rs /storage/ice1/5/7/mjadhav6/WarpIndex/tests --junitxml=/storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-correctness-7707007/pytest.xml
+[19:37:39] END pytest: exit 0
+[19:37:39] correctness status: 0 (logs in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-correctness-7707007)

@@ -1,0 +1,10 @@
+[         ok] 20261213T081607Z-3d8b71/warpindex-flat-cuda/cosine-n1000000-d128/k10/b128 
+[         ok] 20261213T081607Z-3d8b71/warpindex-ivf-flat-cuda/cosine-n1000000-d128/k10/b128/nprobe=1 
+[         ok] 20261213T081607Z-3d8b71/warpindex-ivf-flat-cuda/cosine-n1000000-d128/k10/b128/nprobe=2 
+[         ok] 20261213T081607Z-3d8b71/warpindex-ivf-flat-cuda/cosine-n1000000-d128/k10/b128/nprobe=4 
+[         ok] 20261213T081607Z-3d8b71/warpindex-ivf-flat-cuda/cosine-n1000000-d128/k10/b128/nprobe=8 
+[         ok] 20261213T081607Z-3d8b71/warpindex-ivf-flat-cuda/cosine-n1000000-d128/k10/b128/nprobe=16 
+[         ok] 20261213T081607Z-3d8b71/warpindex-ivf-flat-cuda/cosine-n1000000-d128/k10/b128/nprobe=32 
+[         ok] 20261213T081607Z-3d8b71/warpindex-ivf-flat-cuda/cosine-n1000000-d128/k10/b128/nprobe=64 
+[         ok] 20261213T081607Z-3d8b71/warpindex-ivf-flat-cuda/cosine-n1000000-d128/k10/b128/nprobe=128 
+Faiss assertion 'err__ == cudaSuccess' failed in void faiss::gpu::runL2Norm(faiss::gpu::Tensor<T, 2, true>&, bool, faiss::gpu::Tensor<float, 1, true>&, bool, cudaStream_t) [with T = float; TVec = float4; cudaStream_t = CUstream_st*] at /project/faiss/faiss/gpu/impl/L2Norm.cu:257; details: CUDA error 209 no kernel image is available for execution on the device

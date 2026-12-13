@@ -1,0 +1,6 @@
+[         ok] 20261213T140729Z-140d06/numpy-flat/l2-n10000-d128/k10/b32 
+[         ok] 20261213T140729Z-140d06/warpindex-flat-cuda/l2-n10000-d128/k10/b32 
+[         ok] 20261213T140729Z-140d06/warpindex-flat-cuda-bitonic/l2-n10000-d128/k10/b32 
+[         ok] 20261213T140729Z-140d06/warpindex-flat-cuda-sort/l2-n10000-d128/k10/b32 
+[         ok] 20261213T140729Z-140d06/warpindex-flat-cuda-naive-sort/l2-n10000-d128/k10/b32 
+Faiss assertion 'err__ == cudaSuccess' failed in void faiss::gpu::runL2Norm(faiss::gpu::Tensor<T, 2, true>&, bool, faiss::gpu::Tensor<float, 1, true>&, bool, cudaStream_t) [with T = float; TVec = float4; cudaStream_t = CUstream_st*] at /project/faiss/faiss/gpu/impl/L2Norm.cu:257; details: CUDA error 209 no kernel image is available for execution on the device

@@ -1,0 +1,20 @@
+Internal ctest changing into directory: /home/hice1/mjadhav6/scratch/WarpIndex/build/cuda-sm80
+Test project /home/hice1/mjadhav6/scratch/WarpIndex/build/cuda-sm80
+    Start 1: test_distances
+1/5 Test #1: test_distances ...................   Passed    0.02 sec
+    Start 2: test_cpu_flat_index
+2/5 Test #2: test_cpu_flat_index ..............   Passed    0.01 sec
+    Start 3: test_api
+3/5 Test #3: test_api .........................   Passed    0.01 sec
+    Start 4: example_quickstart_cpu
+4/5 Test #4: example_quickstart_cpu ...........   Passed    0.02 sec
+    Start 5: python_cpp_numpy_crosscheck
+5/5 Test #5: python_cpp_numpy_crosscheck ......   Passed    0.75 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Label Time Summary:
+cpu       =   0.81 sec*proc (5 tests)
+python    =   0.75 sec*proc (1 test)
+
+Total Test time (real) =   0.82 sec

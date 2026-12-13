@@ -1,0 +1,4 @@
+[14:52:04] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-scale-7711704/environment
+[14:52:04] BEGIN 1_exp_scaling: python -m benchmarks.experiments.exp_scaling --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-scale-7711704/exp --device cuda:0 --n 16000000
+[14:54:24] END 1_exp_scaling: exit 0
+[14:54:24] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c2-scale-7711704/exp)

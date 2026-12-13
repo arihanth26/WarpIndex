@@ -1,0 +1,99 @@
+== corr-h100 (job 7711687) /home/hice1/mjadhav6/scratch/WarpIndex/results/pace/warpindex-corr-h100-7711687
+    [00:35:38] correctness status: 0 (logs in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-corr-h100-7711687)
+   ctest cpu : 100% tests passed, 0 tests failed out of 9
+   ctest cuda: 100% tests passed, 0 tests failed out of 5
+   pytest    : ======================= 188 passed, 2 skipped in 29.60s ========================
+== corr-v100 (job 7711688) /home/hice1/mjadhav6/scratch/WarpIndex/results/pace/warpindex-corr-v100-7711688
+    [00:11:31] correctness status: 0 (logs in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-corr-v100-7711688)
+   ctest cpu : 100% tests passed, 0 tests failed out of 9
+   ctest cuda: 100% tests passed, 0 tests failed out of 5
+   pytest    : ======================= 188 passed, 2 skipped in 26.55s ========================
+== corr-a100 (job 7711689) /home/hice1/mjadhav6/scratch/WarpIndex/results/pace/warpindex-corr-a100-7711689
+    [00:41:55] correctness status: 0 (logs in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-corr-a100-7711689)
+   ctest cpu : 100% tests passed, 0 tests failed out of 9
+   ctest cuda: 100% tests passed, 0 tests failed out of 5
+   pytest    : ======================= 188 passed, 2 skipped in 21.10s ========================
+== corr-l40s (job 7711690) /home/hice1/mjadhav6/scratch/WarpIndex/results/pace/warpindex-corr-l40s-7711690
+    [00:12:45] correctness status: 0 (logs in /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-corr-l40s-7711690)
+   ctest cpu : 100% tests passed, 0 tests failed out of 9
+   ctest cuda: 100% tests passed, 0 tests failed out of 5
+   pytest    : ======================= 188 passed, 2 skipped in 23.14s ========================
+== profile (job 7711691) /home/hice1/mjadhav6/scratch/WarpIndex/results/pace/warpindex-profile-7711691
+   nsys nsys-naive-sort-20261213T005525Z_cuda_gpu_kern_sum.csv
+       53.4%  total   290.641 ms  n=   36  avg    8.073 ms  warpindex::cuda::<unnamed>::l2_scores_kernel
+       32.3%  total   175.465 ms  n=  144  avg    1.219 ms  void cub::CUB_200500_900_NS::DeviceSegmentedRadixSortKernel<
+       14.1%  total    76.464 ms  n=   72  avg    1.062 ms  void cub::CUB_200500_900_NS::DeviceSegmentedRadixSortKernel<
+        0.3%  total     1.396 ms  n=   36  avg    0.039 ms  warpindex::cuda::<unnamed>::init_segments_kernel
+        0.0%  total     0.077 ms  n=   36  avg    0.002 ms  warpindex::cuda::<unnamed>::gather_topk_kernel
+   nsys nsys-tiled-bitonic-20261213T005454Z_cuda_gpu_kern_sum.csv
+       79.4%  total    41.794 ms  n=   54  avg    0.774 ms  void warpindex::cuda::<unnamed>::chunk_topk_kernel<
+       20.5%  total    10.795 ms  n=   18  avg    0.600 ms  void warpindex::cuda::<unnamed>::tiled_scores_kernel<
+        0.1%  total     0.034 ms  n=   18  avg    0.002 ms  warpindex::cuda::<unnamed>::gather_selected_kernel
+   nsys nsys-tiled-fused-20261213T005436Z_cuda_gpu_kern_sum.csv
+       98.3%  total    64.137 ms  n=   18  avg    3.563 ms  void warpindex::cuda::<unnamed>::fused_scores_topk_kernel<
+        1.6%  total     1.047 ms  n=   36  avg    0.029 ms  void warpindex::cuda::<unnamed>::chunk_topk_kernel<
+        0.1%  total     0.034 ms  n=   18  avg    0.002 ms  warpindex::cuda::<unnamed>::gather_selected_kernel
+   nsys nsys-tiled-sort-20261213T005509Z_cuda_gpu_kern_sum.csv
+       63.9%  total   176.417 ms  n=  144  avg    1.225 ms  void cub::CUB_200500_900_NS::DeviceSegmentedRadixSortKernel<
+       27.9%  total    76.862 ms  n=   72  avg    1.068 ms  void cub::CUB_200500_900_NS::DeviceSegmentedRadixSortKernel<
+        7.7%  total    21.150 ms  n=   36  avg    0.588 ms  void warpindex::cuda::<unnamed>::tiled_scores_kernel<
+        0.5%  total     1.394 ms  n=   36  avg    0.039 ms  warpindex::cuda::<unnamed>::init_segments_kernel
+        0.0%  total     0.078 ms  n=   36  avg    0.002 ms  warpindex::cuda::<unnamed>::gather_topk_kernel
+   ncu ncu-naive-sort-20261213T005531Z.csv
+     warpindex::<unnamed>::l2_scores_kernel           Memory Throughput=99.60 %; DRAM Throughput=45.02 %; Duration=8,063,840 ns; Compute (SM) Throughput=6.10 %; Achieved Occupancy=92.64 %
+     warpindex::<unnamed>::init_segments_kernel       Memory Throughput=37.05 %; DRAM Throughput=31.11 %; Duration=39,968 ns; Compute (SM) Throughput=56.94 %; Achieved Occupancy=33.78 %
+     void cub::DeviceSegmentedRadixSortKernel<cub::De Memory Throughput=7.53 %; DRAM Throughput=7.53 %; Duration=1,211,648 ns; Compute (SM) Throughput=3.99 %; Achieved Occupancy=18.75 %
+     warpindex::<unnamed>::gather_topk_kernel         Memory Throughput=9.51 %; DRAM Throughput=0.22 %; Duration=3,392 ns; Compute (SM) Throughput=0.01 %; Achieved Occupancy=7.70 %
+   ncu ncu-tiled-bitonic-20261213T005500Z.csv
+     void unnamed>::tiled_scores_kernel<0>            Memory Throughput=73.00 %; DRAM Throughput=31.69 %; Duration=599,776 ns; Compute (SM) Throughput=79.26 %; Achieved Occupancy=97.04 %
+     void unnamed>::chunk_topk_kernel<0>              Memory Throughput=75.14 %; DRAM Throughput=1.75 %; Duration=2,262,336 ns; Compute (SM) Throughput=81.62 %; Achieved Occupancy=98.66 %
+     unnamed>::gather_selected_kernel                 Memory Throughput=9.15 %; DRAM Throughput=0.37 %; Duration=3,584 ns; Compute (SM) Throughput=0.02 %; Achieved Occupancy=8.35 %
+   ncu ncu-tiled-fused-20261213T005444Z.csv
+     void unnamed>::fused_scores_topk_kernel<0>       Memory Throughput=47.95 %; DRAM Throughput=4.35 %; Duration=3,569,056 ns; Compute (SM) Throughput=62.32 %; Achieved Occupancy=30.21 %
+     void unnamed>::chunk_topk_kernel<0>              Memory Throughput=43.53 %; DRAM Throughput=1.88 %; Duration=32,000 ns; Compute (SM) Throughput=47.80 %; Achieved Occupancy=24.92 %
+     unnamed>::gather_selected_kernel                 Memory Throughput=9.47 %; DRAM Throughput=0.40 %; Duration=3,456 ns; Compute (SM) Throughput=0.02 %; Achieved Occupancy=7.97 %
+   ncu ncu-tiled-sort-20261213T005515Z.csv
+     void warpindex::<unnamed>::tiled_scores_kernel<0 Memory Throughput=74.22 %; DRAM Throughput=29.50 %; Duration=584,096 ns; Compute (SM) Throughput=80.02 %; Achieved Occupancy=97.04 %
+     warpindex::<unnamed>::init_segments_kernel       Memory Throughput=37.06 %; DRAM Throughput=31.21 %; Duration=39,936 ns; Compute (SM) Throughput=56.89 %; Achieved Occupancy=33.81 %
+     void cub::DeviceSegmentedRadixSortKernel<cub::De Memory Throughput=7.53 %; DRAM Throughput=7.53 %; Duration=1,209,824 ns; Compute (SM) Throughput=3.99 %; Achieved Occupancy=18.75 %
+     warpindex::<unnamed>::gather_topk_kernel         Memory Throughput=9.51 %; DRAM Throughput=0.22 %; Duration=3,424 ns; Compute (SM) Throughput=0.01 %; Achieved Occupancy=7.61 %
+    [00:54:44] END nsys_tiled_fused: exit 0
+    [00:54:54] END ncu_tiled_fused: exit 0
+    [00:54:59] END nsys_tiled_bitonic: exit 0
+    [00:55:09] END ncu_tiled_bitonic: exit 0
+    [00:55:15] END nsys_tiled_sort: exit 0
+    [00:55:25] END ncu_tiled_sort: exit 0
+    [00:55:31] END nsys_naive_sort: exit 0
+    [00:55:42] END ncu_naive_sort: exit 0
+== bench-std (job 7711692) /home/hice1/mjadhav6/scratch/WarpIndex/results/pace/warpindex-bench-std-7711692
+   no benchmark JSON (see benchmark.log)
+    Faiss assertion 'err__ == cudaSuccess' failed in void faiss::gpu::runL2Norm(faiss::gpu::Tensor<T, 2, true>&, bool, faiss::gpu::Tensor<float, 1, true>&, bool, cu
+== bench-ivf (job 7711693) /home/hice1/mjadhav6/scratch/WarpIndex/results/pace/warpindex-bench-ivf-7711693
+   no benchmark JSON (see benchmark.log)
+    Faiss assertion 'err__ == cudaSuccess' failed in void faiss::gpu::runL2Norm(faiss::gpu::Tensor<T, 2, true>&, bool, faiss::gpu::Tensor<float, 1, true>&, bool, cu
+== multi2 (job 7711694) /home/hice1/mjadhav6/scratch/WarpIndex/results/pace/warpindex-multi2-7711694
+    [01:04:35] visible GPUs: 2
+    [01:04:37] GPU 0: correctness passed
+    [01:04:37] GPU 1: correctness passed
+    [01:04:38] END sharded: exit 0
+    [01:04:38] scaling: G=1 devices=cuda:0
+    [01:04:47] scaling: G=2 devices=cuda:0,cuda:1
+    [01:04:54] scaling results: /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-multi2-7711694/scaling.jsonl
+   sharded test: 2 passed, 0 failed, 0 skipped
+   G=1  qps=2725.718071  p50=93.912209 ms  resident=93.132302 ms  (cuda:0)
+   G=2  qps=5283.693626  p50=48.421178 ms  resident=47.126545 ms  (cuda:0,cuda:1)
+== multi4 (job 7711695) /home/hice1/mjadhav6/scratch/WarpIndex/results/pace/warpindex-multi4-7711695
+    [12:30:47] visible GPUs: 4
+    [12:30:59] GPU 0: correctness passed
+    [12:30:59] GPU 1: correctness passed
+    [12:30:59] GPU 2: correctness passed
+    [12:30:59] GPU 3: correctness passed
+    [12:31:11] END sharded: exit 0
+    [12:31:11] scaling: G=1 devices=cuda:0
+    [12:31:20] scaling: G=2 devices=cuda:0,cuda:1
+    [12:31:29] scaling: G=4 devices=cuda:0,cuda:1,cuda:2,cuda:3
+    [12:31:36] scaling results: /storage/ice1/5/7/mjadhav6/WarpIndex/results/pace/warpindex-multi4-7711695/scaling.jsonl
+   sharded test: 2 passed, 0 failed, 0 skipped
+   G=1  qps=2743.784236  p50=93.282328 ms  resident=92.496513 ms  (cuda:0)
+   G=2  qps=5250.370627  p50=48.755721 ms  resident=47.086288 ms  (cuda:0,cuda:1)
+   G=4  qps=9434.883579  p50=27.045077 ms  resident=23.783788 ms  (cuda:0,cuda:1,cuda:2,cuda:3)
