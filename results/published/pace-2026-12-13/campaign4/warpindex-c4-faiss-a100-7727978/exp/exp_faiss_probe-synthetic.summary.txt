@@ -1,0 +1,5 @@
+method       params        returncode  stdout     
+faiss-probe  cpu-flat      0           ok 1.14.1 1
+faiss-probe  gpu-flat      0           ok 1.14.1 1
+faiss-probe  gpu-ivf-flat  0           ok 1.14.1 1
+faiss-probe  gpu-ivf-pq    0           ok 1.14.1 1

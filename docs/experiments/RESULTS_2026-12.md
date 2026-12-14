@@ -13,6 +13,7 @@ experiment suite). Figures and tables: `docs/paper/generated/`.
 | H100, V100, A100, L40S (campaign 1) | 9/9 | 5/5 | 188 passed, 2 skipped |
 | H100, V100 (campaign 2, incl. `test_cuda_phases`) | 9/9 | 5/5 | 188 passed, 2 skipped |
 | H100, A100 (campaign 4, commit 75f9030: paged GPU cache, GPU rerank, filter-aware IVF) | 9/9 | 5/5 | 190 passed, 2 skipped |
+| H100 (campaign 4b, commit 330e206: batched cache copies) | 9/9 | 5/5 | 190 passed, 2 skipped |
 
 The first campaign-4 H100 run (commit before 75f9030) failed the GPU-cache
 equality test because fixed per-list slots could not hold one query's lists
@@ -207,22 +208,46 @@ At high dimension FP16 storage is both half the memory and 1.2-1.3x faster
 (the scan is bandwidth-bound). IVF-PQ with m = 64 (15 dims per sub-quantizer)
 plateaus near 0.79 even with reranking; GIST needs larger m or OPQ.
 
-**Real GPU list cache** (`c4-gpucache`, SIFT1M, nlist 4096, nprobe 16,
-Zipf 1.0 query stream; ids identical to the resident index in every run):
+**Real GPU list cache** (`c4b-gpucache`, commit 330e206, SIFT1M, nlist 4096,
+nprobe 16, Zipf 1.0 query stream; ids identical to the resident index in every
+run; GPU memory includes the staging buffer and page tables):
 
-| Capacity | LRU hit / QPS | GDSF hit / QPS | static hit / QPS |
+| Capacity (GPU MB) | LRU hit / QPS | GDSF hit / QPS | static hit / QPS |
 |---|---|---|---|
-| 5% | 0.098 / 1,418 | 0.111 / 1,416 | 0.198 / 1,435 |
-| 20% | 0.253 / 2,086 | 0.262 / 2,093 | 0.369 / 2,111 |
-| 40% | 0.424 / 3,150 | 0.435 / 3,105 | 0.515 / 3,132 |
-| all resident | 1 / 98,515 | | |
+| 5% (40) | 0.098 / 5,065 | 0.111 / 5,080 | 0.198 / 4,665 |
+| 20% (117) | 0.253 / 7,161 | 0.262 / 7,297 | 0.369 / 7,154 |
+| 40% (219) | 0.424 / 9,730 | 0.435 / 9,937 | 0.515 / 9,873 |
+| all resident (526) | 1 / 98,257 | | |
 
-Static (frequency-pinned) gives the highest hit rate, as in the trace study.
-Throughput in this run was bounded by copy overhead, not bandwidth: misses
-were copied page by page (2-3 small copies per 64-row page), about 2.5 GB/s
-effective against 21-55 GB/s measured. A batched copy path (one copy per
-missed list plus a GPU scatter) is in commit after 75f9030 and is re-measured
-by `c4b-gpucache`.
+Staging each missed list with one copy and scattering pages on the GPU made
+the cache 3.1-3.6x faster than the first, page-by-page version (`c4-gpucache`,
+kept in `campaign4/superseded-gpucache-pagewise-7727975/`: 3,150 QPS at 40%
+LRU). Static pinning still has the highest hit rate but not the highest QPS:
+pinned lists leave fewer evictable pages, so queries are processed in more,
+smaller chunks. At 40% of the memory the cache serves about 10% of resident
+throughput, so it is a capacity tool (indexes larger than the GPU), not a
+speed-up.
+
+**WarpIndex vs FAISS GPU** (`c4-faiss-a100`, NVIDIA A100-PCIE-40GB, FAISS
+1.14.1 pip wheel, same harness: 2,000 queries, batch 256, 3 repetitions, k = 10,
+nlist 4096):
+
+| SIFT1M | WarpIndex recall / QPS | FAISS GPU recall / QPS | FAISS / WarpIndex |
+|---|---|---|---|
+| exact | 1.000 / 5,690 | 1.000 / 29,487 | 5.2x |
+| IVF-Flat nprobe 16 | 0.819 / 53,272 | 0.826 / 412,789 | 7.7x |
+| IVF-Flat nprobe 32 | 0.915 / 42,555 | 0.918 / 250,843 | 5.9x |
+| IVF-Flat nprobe 64 | 0.966 / 27,411 | 0.967 / 140,774 | 5.1x |
+| IVF-PQ m=32 nprobe 64 | 0.721 / 25,619 | 0.724 / 160,975 | 6.3x |
+
+Recall agrees within 0.01 everywhere, so both do equivalent work, and FAISS
+GPU is 5-8x faster on this GPU. WarpIndex's earlier advantage (2.6x at nprobe
+32 on SIFT1M) is over FAISS on CPU only. Likely causes, not yet profiled: FAISS
+computes exact distances as a cuBLAS GEMM and uses a more optimized list-scan
+and k-selection path. WarpIndex's contributions are therefore the features
+FAISS lacks (out-of-core streaming, list caching, in-scan label filtering with
+filter-aware probing, deletes), not raw kernel speed. The synthetic dataset
+shows the same pattern (`exp_ivf-synthetic.json`).
 
 ## Phase 8
 

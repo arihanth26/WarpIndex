@@ -1,0 +1,5 @@
+{"method": "faiss-probe", "params": "cpu-flat", "returncode": 0, "stdout": "ok 1.14.1 1", "stderr": "", "status": "ok"}
+{"method": "faiss-probe", "params": "gpu-flat", "returncode": 0, "stdout": "ok 1.14.1 1", "stderr": "", "status": "ok"}
+{"method": "faiss-probe", "params": "gpu-ivf-flat", "returncode": 0, "stdout": "ok 1.14.1 1", "stderr": "", "status": "ok"}
+{"method": "faiss-probe", "params": "gpu-ivf-pq", "returncode": 0, "stdout": "ok 1.14.1 1", "stderr": "", "status": "ok"}
+wrote /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-faiss-a100-7727978/exp/exp_faiss_probe-synthetic.json; status counts {'ok': 4}

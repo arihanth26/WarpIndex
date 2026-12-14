@@ -23,7 +23,8 @@ that streams vectors from host memory or NVMe with copy/compute overlap, (iv) co
 lists, (v) query-adaptive probing, (vi) label filtering and deletion, and (vii) multi-GPU sharding and replication.
 On an NVIDIA H100, the exact-search kernels reduce GPU time per 32-query batch at $10^6\times128$ from 30.2\,ms to
 2.9\,ms ($10.3\times$). On SIFT1M, IVF-Flat serves 78k queries/s at recall@10 0.915 ($7.6\times$ exact search and
-$2.6\times$ FAISS on 24 CPU cores at equal settings); FP16 lists halve GPU memory at equal recall and IVF-PQ needs
+$2.6\times$ FAISS on 24 CPU cores at equal settings, though FAISS on an A100 GPU is $5$--$8\times$ faster than WarpIndex
+at equal recall); FP16 lists halve GPU memory at equal recall and IVF-PQ needs
 48\,MB instead of 524\,MB. Streaming 32M vectors from pinned host memory retains 93\% of in-GPU throughput, label
 prefiltering is exact at selectivity-independent cost, filter-aware probing doubles IVF recall for rare labels
 (0.393 to 0.784), GPU re-ranking lifts IVF-PQ recall from 0.721 to 0.968 for 9\% of throughput, and four GPUs scale
@@ -89,12 +90,18 @@ GPU re-ranking (re-scoring $8k$ PQ candidates with raw vectors kept on the GPU) 
 $m=32$, $n_{\text{probe}}=64$ from 0.721 to 0.968 (52.8k to 47.8k queries/s). On GIST1M, IVF-Flat reaches recall
 0.966 at 10.9k queries/s ($2.9\times$ exact); FP16 lists keep recall at 14.6k queries/s in 1.95\,GB instead of
 3.87\,GB, while IVF-PQ with $m=64$ plateaus near 0.79 even with re-ranking.
+On the same A100 and harness, FAISS GPU 1.14.1 is $5$--$8\times$ faster than WarpIndex at equal recall
+(e.g.\ IVF-Flat $n_{\text{probe}}=32$: 250.8k vs.\ 42.6k queries/s at recall 0.918 vs.\ 0.915; exact: 29.5k vs.\
+5.7k). WarpIndex's contribution is therefore functionality FAISS lacks---streaming, list caching, in-scan filtering
+with filter-aware probing, deletes---rather than kernel speed.
 \subsection{Out-of-core search}
 \IfGen{fig_streaming.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_streaming.pdf}\caption{QPS vs.\ index size per memory tier}\end{figure}}
 \subsection{Caching}
 \IfGen{fig_cache.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_cache.pdf}\caption{Hit rate vs.\ GPU cache capacity}\end{figure}}
 The real GPU cache returns identical results to the resident index in every run. On SIFT1M with a Zipf query
 stream, the static hot set again has the highest hit rate (0.37 at 20\% capacity vs.\ 0.25 LRU and 0.26 GDSF).
+Staging misses with one copy per list made the cache $3.1$--$3.6\times$ faster than page-wise copies; at 40\%
+capacity it serves 9.7k queries/s, about 10\% of the resident index, so it extends capacity rather than speed.
 \subsection{Adaptive probing and filtering}
 \IfGen{fig_adaptive.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_adaptive.pdf}\caption{Adaptive vs.\ fixed probing}\end{figure}}
 Filter-aware probing raises IVF recall for a 0.1\%-selective label from 0.393 to 0.784 on SIFT1M (0.9995 on
@@ -103,7 +110,8 @@ clustered synthetic data) at 53k queries/s, $5.6\times$ exact prefiltering.
 \subsection{Multi-GPU}
 \IfGen{fig_scaling.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_scaling.pdf}\caption{Sharding and replication}\end{figure}}
 \subsection{Threats to validity}
-Synthetic workloads for caching; trace-driven (modelled) transfer costs; shared cluster nodes; FAISS versions.
+Synthetic workloads for caching; trace-driven (modelled) transfer costs; shared cluster nodes; FAISS versions; the FAISS GPU comparison is on A100 only (the pip wheel has no H100
+kernels).
 
 \section{Related work}
 GPU ANN: FAISS~\cite{johnson2019faiss}, SONG~\cite{zhao2020song}, GGNN~\cite{groh2022ggnn}, CAGRA~\cite{ootomo2024cagra}.
@@ -116,7 +124,8 @@ Tiled scoring with multi-pass bitonic selection gives most of the exact-search s
 the best recall/throughput/memory trade-off measured, and IVF-PQ is the memory-bound option once re-ranking moves to
 the GPU. Out-of-core streaming makes indexes larger than GPU memory practical at a small throughput cost when vectors
 sit in pinned RAM. Filter-aware probing and GPU re-ranking close most of the recall gaps found in the first
-evaluation. Remaining headroom: compacted adaptive probing, learned list caching (Belady gap), OPQ or larger $m$
+evaluation. The largest remaining gap is raw kernel speed against FAISS GPU (GEMM-based exact scoring, list-scan and
+$k$-selection). Other headroom: compacted adaptive probing, learned list caching (Belady gap), OPQ or larger $m$
 for high-dimensional PQ, and graph indexes for very selective filters.
 
 \bibliographystyle{IEEEtran}
