@@ -1,7 +1,7 @@
-# Measured results: campaigns 1-3 (PACE ICE, 2026-12-12/13)
+# Measured results: campaigns 1-4 (PACE ICE, 2026-12-12/13)
 
 Source data: `results/published/pace-2026-12-13/` (campaign-2 per-dataset
-files: `recovered/`; campaign 3: `campaign2/warpindex-c3-*`). All runs: one NVIDIA H100 80GB HBM3 unless
+files: `recovered/`; campaign 3: `campaign2/warpindex-c3-*`; campaign 4: `campaign4/`). All runs: one NVIDIA H100 80GB HBM3 unless
 noted, CUDA 12.6.1, k = 10, recall@10 against a float64 exact oracle.
 QPS = queries / wall-clock seconds over full passes (batch 256 for the
 experiment suite). Figures and tables: `docs/paper/generated/`.
@@ -12,6 +12,11 @@ experiment suite). Figures and tables: `docs/paper/generated/`.
 |---|---|---|---|
 | H100, V100, A100, L40S (campaign 1) | 9/9 | 5/5 | 188 passed, 2 skipped |
 | H100, V100 (campaign 2, incl. `test_cuda_phases`) | 9/9 | 5/5 | 188 passed, 2 skipped |
+| H100, A100 (campaign 4, commit 75f9030: paged GPU cache, GPU rerank, filter-aware IVF) | 9/9 | 5/5 | 190 passed, 2 skipped |
+
+The first campaign-4 H100 run (commit before 75f9030) failed the GPU-cache
+equality test because fixed per-list slots could not hold one query's lists
+when list sizes are skewed; kept in `campaign4/failed-before-fix/`.
 
 ## Phase 1: exact-search kernels (H100, n = 10^6, d = 128, 32-query batches)
 
@@ -141,6 +146,19 @@ results (7.5% of queries under-filled). Filtered IVF loses recall at low
 selectivity because the probed lists hold few allowed vectors: the known
 weakness that filter-aware IVF/graph indexes address.
 
+**Filter-aware probing (campaign 4).** Filtered IVF searches now examine up
+to max(16 x nprobe, 256) nearest lists and probe the nearest ones holding
+allowed vectors (H100, nprobe 32):
+
+| Filter (selectivity) | SIFT1M before | SIFT1M filter-aware | synthetic filter-aware |
+|---|---|---|---|
+| rare label (0.1%) | 0.393, 77,071 QPS | 0.784, 53,495 QPS | 0.9995, 57,729 QPS |
+| 4 labels (6.3%) | 0.820, 77,434 | 0.820, 54,786 | 0.835, 59,519 |
+| 32 labels (51%) | 0.899, 77,140 | 0.899, 53,497 | 0.855, 57,639 |
+
+Rare-filter recall doubles; QPS drops about 30% because more centroids are
+ranked per query, and stays 5.6x above exact prefiltering (9,637 QPS).
+
 ## Phase 7: multi-GPU
 
 | Workload | 1 GPU | 2 GPUs | 4 GPUs |
@@ -152,6 +170,59 @@ weakness that filter-aware IVF/graph indexes address.
 Sharded results equal a single GPU exactly (`test_cuda_sharded`). For exact
 search both modes do the same total work, so throughput scales alike;
 sharding additionally divides memory per GPU.
+
+## Campaign 4 additions (H100 unless noted)
+
+**Batch-size-aware Top-K** (`c4-bench-std`, n = 10^6, d = 128, k = 10, QPS;
+84/84 configurations ok). `auto` matches the best method at every batch size:
+
+| Batch | auto | bitonic | fused | sort |
+|---|---|---|---|---|
+| 1 | 942 | 942 | 300 | 148 |
+| 32 | 8,818 | 8,718 | 8,055 | 1,891 |
+| 128 | 9,919 | 9,406 | 9,841 | 2,032 |
+| 512 | 10,661 | 10,286 | 10,661 | 2,067 |
+
+**GPU reranking for IVF-PQ** (`c4-rerank`, SIFT1M, nlist 4096, rerank
+factor 8 = re-score 8k candidates with raw vectors on the GPU):
+
+| Config | no rerank | GPU rerank |
+|---|---|---|
+| m = 32, nprobe 32 | 0.699, 76,172 QPS | 0.911, 67,193 QPS |
+| m = 32, nprobe 64 | 0.721, 52,767 | 0.968, 47,803 |
+| m = 16, nprobe 64 | 0.572, 51,910 | 0.948, 47,175 |
+
+Reranking lifts recall past the PQ ceiling for about 9-12% of throughput.
+
+**GIST1M, 960-d** (`c4-gist`, nlist 4096, 1,000 queries):
+
+| Method | Recall | QPS | GPU memory |
+|---|---|---|---|
+| exact (flat) | 1.000 | 3,748 | 3.85 GB |
+| IVF-Flat, nprobe 64 / 128 | 0.900 / 0.966 | 14,943 / 10,879 | 3.87 GB |
+| IVF-Flat FP16, nprobe 64 / 128 | 0.900 / 0.965 | 18,068 / 14,591 | 1.95 GB |
+| IVF-PQ m = 64 + rerank 8, nprobe 128 | 0.789 | 10,291 | codes 64 MB (raw kept for rerank) |
+
+At high dimension FP16 storage is both half the memory and 1.2-1.3x faster
+(the scan is bandwidth-bound). IVF-PQ with m = 64 (15 dims per sub-quantizer)
+plateaus near 0.79 even with reranking; GIST needs larger m or OPQ.
+
+**Real GPU list cache** (`c4-gpucache`, SIFT1M, nlist 4096, nprobe 16,
+Zipf 1.0 query stream; ids identical to the resident index in every run):
+
+| Capacity | LRU hit / QPS | GDSF hit / QPS | static hit / QPS |
+|---|---|---|---|
+| 5% | 0.098 / 1,418 | 0.111 / 1,416 | 0.198 / 1,435 |
+| 20% | 0.253 / 2,086 | 0.262 / 2,093 | 0.369 / 2,111 |
+| 40% | 0.424 / 3,150 | 0.435 / 3,105 | 0.515 / 3,132 |
+| all resident | 1 / 98,515 | | |
+
+Static (frequency-pinned) gives the highest hit rate, as in the trace study.
+Throughput in this run was bounded by copy overhead, not bandwidth: misses
+were copied page by page (2-3 small copies per 64-row page), about 2.5 GB/s
+effective against 21-55 GB/s measured. A batched copy path (one copy per
+missed list plus a GPU scatter) is in commit after 75f9030 and is re-measured
+by `c4b-gpucache`.
 
 ## Phase 8
 

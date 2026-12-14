@@ -17,13 +17,19 @@
 # (~3.6 GB) first unless --no-gist. Results: results/pace/ of that checkout.
 #
 #   cd ~/scratch/WarpIndex && git pull -q && bash scripts/pace/submit_campaign4.sh [--dry-run] [--no-gist]
+#
+# --gpucache-only: re-run just the GPU list cache (c4b-corr-h100, then
+# c4b-gpucache) in its own build tree (build/c4b-sm90), so jobs still queued
+# from the full campaign keep their build tree.
 set -euo pipefail
 DRY=0
 GIST=1
+ONLY_CACHE=0
 for a in "$@"; do
   case "$a" in
     --dry-run) DRY=1 ;;
     --no-gist) GIST=0 ;;
+    --gpucache-only) ONLY_CACHE=1; GIST=0 ;;
     *) echo "unknown option $a" >&2; exit 64 ;;
   esac
 done
@@ -56,6 +62,18 @@ submit() {
   if [[ "${DRY}" == "1" ]]; then echo "${cmd[*]}" >&2; echo "DRY_${name}"; else
     local id; id="$("${cmd[@]}")"; echo "submitted ${name}: ${id}" >&2; echo "${id}"; fi
 }
+if [[ "${ONLY_CACHE}" == "1" ]]; then
+  HB="${BASE},WARPINDEX_CUDA_ARCH=90,WARPINDEX_BUILD_DIR=${C2}/build/c4b-sm90"
+  CB=$(submit c4b-corr-h100 --gres=gpu:h100:1 --cpus-per-task=8 --mem=48G -t 01:00:00 \
+       --export="${HB},WARPINDEX_REBUILD=1" "${C2}/scripts/pace/run_correctness.slurm")
+  GB=$(submit c4b-gpucache "--dependency=afterok:${CB}" --gres=gpu:h100:1 --cpus-per-task=16 --mem=128G -t 01:00:00 \
+       --export="${HB},WARPINDEX_EXPERIMENTS=exp_gpu_cache;exp_gpu_cache:--dataset sift-128-euclidean" \
+       "${C2}/scripts/pace/run_experiment.slurm")
+  [[ "${DRY}" == "1" ]] && { echo "(dry run: nothing was submitted)"; exit 0; }
+  echo
+  echo "GPU-cache re-run submitted: ${CB} (check) -> ${GB} (experiment). If ${CB} fails: scancel ${GB}"
+  exit 0
+fi
 CH=$(submit c4-corr-h100 --gres=gpu:h100:1 --cpus-per-task=8 --mem=48G -t 01:00:00 \
      --export="${H},WARPINDEX_REBUILD=1" "${C2}/scripts/pace/run_correctness.slurm")
 CA=$(submit c4-corr-a100 --gres=gpu:a100:1 --cpus-per-task=8 --mem=48G -t 01:00:00 \

@@ -1,0 +1,74 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/hice1/mjadhav6/scratch/WarpIndex-c2
+configfile: pyproject.toml
+collected 192 items
+
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/integration/test_cpp_numpy_crosscheck.py . [  0%]
+...............                                                          [  8%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/integration/test_python_interface.py . [  8%]
+..                                                                       [  9%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_benchmarks.py . [ 10%]
+..............................                                           [ 26%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_caching.py . [ 26%]
+...                                                                      [ 28%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_experiments.py . [ 28%]
+......F                                                                  [ 32%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_flat_index.py . [ 32%]
+.......s.                                                                [ 37%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_flat_index_cuda.py . [ 38%]
+........................................................................ [ 75%]
+.......                                                                  [ 79%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_ivf.py . [ 79%]
+........                                                                 [ 83%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_make_figures.py . [ 84%]
+                                                                         [ 84%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_phases.py . [ 84%]
+......s.                                                                 [ 89%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_rag_demo.py . [ 89%]
+                                                                         [ 89%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_reference.py . [ 90%]
+.................                                                        [ 98%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_server.py . [ 99%]
+.                                                                        [100%]
+
+=================================== FAILURES ===================================
+__________________________ test_quick[exp_gpu_cache] ___________________________
+
+name = 'exp_gpu_cache'
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_gpu_cache_0')
+
+    @pytest.mark.parametrize("name", EXPERIMENTS)
+    def test_quick(name, tmp_path):
+        if not warpindex.native_available():
+            pytest.skip("native extension not built")
+        import importlib
+    
+        mod = importlib.import_module(f"benchmarks.experiments.{name}")
+        mod.main(["--quick", "--device", "cpu", "--out", str(tmp_path)])
+        files = sorted(tmp_path.glob(f"{name}-*.json"))
+        assert len(files) == 1, files
+        with open(files[0]) as f:
+            doc = json.load(f)
+        assert doc["experiment"] == name
+        assert doc["records"], "no records"
+        bad = [r for r in doc["records"] if r["status"] == "failed" and name != "exp_faiss_probe"]
+>       assert not bad, bad[0].get("reason")
+E       AssertionError: ResourceLimitError: GPU list cache: one query probes more lists than the cache can hold (2 evictable slots); raise gpu_cache_bytes
+E       assert not [{'dataset': 'synthetic-clustered', 'n': 6000, 'd': 16, 'metric': 'l2', ...}, {'dataset': 'synthetic-clustered', 'n': 6000, 'd': 16, 'metric': 'l2', ...}, {'dataset': 'synthetic-clustered', 'n': 6000, 'd': 16, 'metric': 'l2', ...}]
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_experiments.py:32: AssertionError
+----------------------------- Captured stdout call -----------------------------
+{"dataset": "synthetic-clustered", "n": 6000, "d": 16, "metric": "l2", "nlist": 32, "nprobe": 4, "alpha": 1.0, "k": 10, "batch": 32, "device": "cuda:0", "method": "resident", "policy": "all-resident", "capacity_frac": 1.0, "params": "resident", "qps": 114254.0384, "latency_p50_ms": 0.277, "latency_p99_ms": 0.2919, "device_bytes": 522304, "status": "ok"}
+{"dataset": "synthetic-clustered", "n": 6000, "d": 16, "metric": "l2", "nlist": 32, "nprobe": 4, "alpha": 1.0, "k": 10, "batch": 32, "device": "cuda:0", "method": "lru", "policy": "lru", "capacity_frac": 0.3, "params": "cap=0.3", "status": "failed", "reason": "ResourceLimitError: GPU list cache: one query probes more lists than the cache can hold (2 evictable slots); raise gpu_cache_bytes"}
+{"dataset": "synthetic-clustered", "n": 6000, "d": 16, "metric": "l2", "nlist": 32, "nprobe": 4, "alpha": 1.0, "k": 10, "batch": 32, "device": "cuda:0", "method": "gdsf", "policy": "gdsf", "capacity_frac": 0.3, "params": "cap=0.3", "status": "failed", "reason": "ResourceLimitError: GPU list cache: one query probes more lists than the cache can hold (2 evictable slots); raise gpu_cache_bytes"}
+{"dataset": "synthetic-clustered", "n": 6000, "d": 16, "metric": "l2", "nlist": 32, "nprobe": 4, "alpha": 1.0, "k": 10, "batch": 32, "device": "cuda:0", "method": "static", "policy": "static", "capacity_frac": 0.3, "params": "cap=0.3", "status": "failed", "reason": "ResourceLimitError: GPU list cache: one query probes more lists than the cache can hold (2 evictable slots); raise gpu_cache_bytes"}
+{"dataset": "synthetic-clustered", "n": 6000, "d": 16, "metric": "l2", "nlist": 32, "nprobe": 4, "alpha": 1.0, "k": 10, "batch": 32, "device": "cuda:0", "method": "lru", "policy": "lru", "capacity_frac": 0.6, "params": "cap=0.6", "qps": 7473.3923, "latency_p50_ms": 4.3097, "latency_p99_ms": 4.5761, "hit_rate": 0.2169, "slots": 5, "pinned": 0, "bytes_per_query": 49594.4306, "chunks": 267, "same_ids_as_resident": 1.0, "device_bytes": 328504, "status": "ok"}
+{"dataset": "synthetic-clustered", "n": 6000, "d": 16, "metric": "l2", "nlist": 32, "nprobe": 4, "alpha": 1.0, "k": 10, "batch": 32, "device": "cuda:0", "method": "gdsf", "policy": "gdsf", "capacity_frac": 0.6, "params": "cap=0.6", "qps": 7454.1279, "latency_p50_ms": 4.33, "latency_p99_ms": 4.5983, "hit_rate": 0.2244, "slots": 5, "pinned": 0, "bytes_per_query": 49981.4167, "chunks": 267, "same_ids_as_resident": 1.0, "device_bytes": 328504, "status": "ok"}
+{"dataset": "synthetic-clustered", "n": 6000, "d": 16, "metric": "l2", "nlist": 32, "nprobe": 4, "alpha": 1.0, "k": 10, "batch": 32, "device": "cuda:0", "method": "static", "policy": "static", "capacity_frac": 0.6, "params": "cap=0.6", "qps": 7337.3214, "latency_p50_ms": 4.3955, "latency_p99_ms": 4.597, "hit_rate": 0.2433, "slots": 5, "pinned": 1, "bytes_per_query": 50023.2083, "chunks": 272, "same_ids_as_resident": 1.0, "device_bytes": 328504, "status": "ok"}
+wrote /tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_gpu_cache_0/exp_gpu_cache-synthetic.json; status counts {'ok': 4, 'failed': 3}
+- generated xml file: /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-corr-h100-7727903/pytest.xml -
+=========================== short test summary info ============================
+SKIPPED [1] ../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_flat_index.py:90: CUDA build
+SKIPPED [1] ../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c2/tests/python/test_phases.py:125: CUDA available: covered by the CUDA test
+================== 1 failed, 189 passed, 2 skipped in 35.93s ===================

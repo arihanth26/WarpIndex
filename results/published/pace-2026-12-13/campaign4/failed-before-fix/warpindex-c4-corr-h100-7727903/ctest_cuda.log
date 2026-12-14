@@ -1,0 +1,46 @@
+Internal ctest changing into directory: /home/hice1/mjadhav6/scratch/WarpIndex-c2/build/c4-sm90
+Test project /home/hice1/mjadhav6/scratch/WarpIndex-c2/build/c4-sm90
+    Start 10: test_cuda_device_buffer
+1/5 Test #10: test_cuda_device_buffer ..........   Passed    0.74 sec
+    Start 11: test_cuda_flat_index
+2/5 Test #11: test_cuda_flat_index .............   Passed    1.06 sec
+    Start 12: test_cuda_sharded
+3/5 Test #12: test_cuda_sharded ................   Passed    0.65 sec
+    Start 13: test_cuda_ivf
+4/5 Test #13: test_cuda_ivf ....................   Passed    1.37 sec
+    Start 14: test_cuda_phases
+5/5 Test #14: test_cuda_phases .................***Failed    6.13 sec
+[ PASS ] gpu_flat_filters_and_deletes
+fp16 recall vs fp32 (metric 0): 1.0000
+fp16 recall vs fp32 (metric 2): 1.0000
+[ PASS ] gpu_ivf_filters_adaptive_fp16
+gpu ivf-pq metric 0: recall 0.550, reranked 0.925
+gpu ivf-pq metric 2: recall 0.502, reranked 0.883
+gpu ivf-pq metric 1: recall 0.561, reranked 0.923
+[ PASS ] gpu_ivf_pq_matches_cpu_quality
+[ PASS ] streaming_equals_resident
+pinned H2D bandwidth: 55.31 GB/s
+[ PASS ] replication_and_persistence_on_gpu
+[ FAIL ] gpu_list_cache_equals_resident
+         unexpected exception: GPU list cache: one query probes more lists than the cache can hold (3 evictable slots); raise gpu_cache_bytes
+filter-aware overlap (mask 1): 1.0000
+filter-aware overlap (mask 18): 1.0000
+[ PASS ] gpu_filter_aware_ivf_matches_cpu
+gpu vs host rerank overlap (metric 0): 1.0000
+gpu vs host rerank overlap (metric 2): 0.9900
+gpu vs host rerank overlap (metric 1): 1.0000
+[ PASS ] gpu_rerank_matches_host_rerank
+
+7 passed, 1 failed, 0 skipped
+
+
+80% tests passed, 1 tests failed out of 5
+
+Label Time Summary:
+cuda    =   9.96 sec*proc (5 tests)
+
+Total Test time (real) =   9.99 sec
+
+The following tests FAILED:
+	 14 - test_cuda_phases (Failed)                         cuda
+Errors while running CTest

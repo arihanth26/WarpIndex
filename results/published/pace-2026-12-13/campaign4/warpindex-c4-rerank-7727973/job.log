@@ -1,0 +1,6 @@
+[23:21:47] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-rerank-7727973/environment
+[23:21:48] BEGIN 1_exp_ivf: python -m benchmarks.experiments.exp_ivf --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-rerank-7727973/exp --device cuda:0 --methods warpindex-ivf-pq
+[23:27:47] END 1_exp_ivf: exit 0
+[23:27:47] BEGIN 2_exp_ivf: python -m benchmarks.experiments.exp_ivf --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-rerank-7727973/exp --device cuda:0 --methods warpindex-ivf-pq --dataset sift-128-euclidean
+[23:33:38] END 2_exp_ivf: exit 0
+[23:33:38] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-rerank-7727973/exp)

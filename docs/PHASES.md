@@ -52,14 +52,14 @@ On PACE everything is submitted by `scripts/pace/submit_campaign2.sh` (see scrip
 * Multi-GPU merge is on the host; GPU-to-GPU (P2P/NCCL) Top-K merge is future work.
 * The REST service has no authentication or TLS (reference service).
 
-## Added after campaign 3 (awaiting GPU validation in campaign 4)
+## Added after campaign 3 (validated in campaign 4 unless marked pending)
 
 | Item | What changed | Validated by |
 |---|---|---|
-| Batch-size-aware Top-K | `topk="auto"` uses fused for k <= 64 and >= 128 queries per call (fused measured 4-6% faster there), bitonic otherwise | `c4-bench-std` |
-| Filter-aware IVF probing | filtered IVF searches examine up to 16x nprobe candidate lists and probe the nearest ones that contain allowed vectors (CPU + GPU, same rule) | `test_cuda_phases`, `c4-filter` |
-| GPU reranking (IVF-PQ) | with `keep_raw`, raw vectors are kept on the GPU (rank order) and candidates are re-scored there (`rerank_on_gpu=False` keeps host reranking) | `test_cuda_phases`, `c4-rerank` |
-| Real GPU list cache | `IVFFlatIndex(..., gpu_cache_bytes=B, cache_policy="lru"/"gdsf"/"static")`: lists in pinned host memory, B bytes of list slots on the GPU, per-chunk copy-in, `warm_cache`, `cache_stats`; results identical to the resident index | `test_cuda_phases` (exact equality), `c4-gpucache` |
-| Multi-GPU merge cost | sharded searches report the host merge time (`timings["merge_ms"]`), to decide whether a GPU-side merge is worth building | `c4-scale` |
-| GIST1M | 960-d evaluation of exact, IVF-Flat, FP16 and IVF-PQ (m = 64) | `c4-gist` |
-| FAISS GPU | WarpIndex vs FAISS GPU on A100 (pip FAISS has no sm_90 kernels) | `c4-faiss-a100` |
+| Batch-size-aware Top-K | `topk="auto"` uses fused for k <= 64 and >= 128 queries per call (fused measured 4-6% faster there), bitonic otherwise | `c4-bench-std`: done, auto = best at every batch size |
+| Filter-aware IVF probing | filtered IVF searches examine up to 16x nprobe candidate lists and probe the nearest ones that contain allowed vectors (CPU + GPU, same rule) | `test_cuda_phases`, `c4-filter`: done, rare-filter recall 0.393 -> 0.784 |
+| GPU reranking (IVF-PQ) | with `keep_raw`, raw vectors are kept on the GPU (rank order) and candidates are re-scored there (`rerank_on_gpu=False` keeps host reranking) | `test_cuda_phases`, `c4-rerank`: done, recall 0.721 -> 0.968 at -9% QPS |
+| Real GPU list cache | `IVFFlatIndex(..., gpu_cache_bytes=B, cache_policy="lru"/"gdsf"/"static")`: lists in pinned host memory, B bytes of 64-row list pages on the GPU, per-chunk copy-in, `warm_cache`, `cache_stats`; results identical to the resident index | `test_cuda_phases` (exact equality): done; `c4-gpucache`: done, copy-bound; batched copies pending `c4b-gpucache` |
+| Multi-GPU merge cost | sharded searches report the host merge time (`timings["merge_ms"]`), to decide whether a GPU-side merge is worth building | `c4-scale`: pending (queued) |
+| GIST1M | 960-d evaluation of exact, IVF-Flat, FP16 and IVF-PQ (m = 64) | `c4-gist`: done |
+| FAISS GPU | WarpIndex vs FAISS GPU on A100 (pip FAISS has no sm_90 kernels) | `c4-faiss-a100`: pending (queued) |

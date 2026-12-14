@@ -1,0 +1,4 @@
+[00:00:07] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-gist-7727977/environment
+[00:00:07] BEGIN 1_exp_ivf: python -m benchmarks.experiments.exp_ivf --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-gist-7727977/exp --device cuda:0 --dataset gist-960-euclidean --methods warpindex --nq 1000
+[00:05:44] END 1_exp_ivf: exit 0
+[00:05:44] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-gist-7727977/exp)

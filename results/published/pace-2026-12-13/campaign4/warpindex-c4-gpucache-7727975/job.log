@@ -1,0 +1,6 @@
+[23:54:38] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-gpucache-7727975/environment
+[23:54:38] BEGIN 1_exp_gpu_cache: python -m benchmarks.experiments.exp_gpu_cache --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-gpucache-7727975/exp --device cuda:0
+[23:57:36] END 1_exp_gpu_cache: exit 0
+[23:57:36] BEGIN 2_exp_gpu_cache: python -m benchmarks.experiments.exp_gpu_cache --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-gpucache-7727975/exp --device cuda:0 --dataset sift-128-euclidean
+[23:59:59] END 2_exp_gpu_cache: exit 0
+[23:59:59] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-gpucache-7727975/exp)
