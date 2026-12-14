@@ -21,15 +21,21 @@
 # --gpucache-only: re-run just the GPU list cache (c4b-corr-h100, then
 # c4b-gpucache) in its own build tree (build/c4b-sm90), so jobs still queued
 # from the full campaign keep their build tree.
+#
+# --scale-any: re-run the multi-GPU scaling job on any node with
+# ${SCALE_GPUS:-4} GPUs of one type (H100s are hard to get). It builds in its
+# own tree for whatever GPU it lands on (arch detected with nvidia-smi).
 set -euo pipefail
 DRY=0
 GIST=1
 ONLY_CACHE=0
+SCALE_ANY=0
 for a in "$@"; do
   case "$a" in
     --dry-run) DRY=1 ;;
     --no-gist) GIST=0 ;;
     --gpucache-only) ONLY_CACHE=1; GIST=0 ;;
+    --scale-any) SCALE_ANY=1; GIST=0 ;;
     *) echo "unknown option $a" >&2; exit 64 ;;
   esac
 done
@@ -62,6 +68,16 @@ submit() {
   if [[ "${DRY}" == "1" ]]; then echo "${cmd[*]}" >&2; echo "DRY_${name}"; else
     local id; id="$("${cmd[@]}")"; echo "submitted ${name}: ${id}" >&2; echo "${id}"; fi
 }
+if [[ "${SCALE_ANY}" == "1" ]]; then
+  G="${SCALE_GPUS:-4}"
+  SA="${BASE},WARPINDEX_BUILD_DIR=${C2}/build/c4-scale-any,WARPINDEX_REBUILD=1"
+  SJ=$(submit c4-scale-any --gres="gpu:${G}" --cpus-per-task=16 --mem=128G -t 01:00:00 \
+       --export="${SA},WARPINDEX_EXPERIMENTS=exp_scaling:--n 16000000" "${C2}/scripts/pace/run_experiment.slurm")
+  [[ "${DRY}" == "1" ]] && { echo "(dry run: nothing was submitted)"; exit 0; }
+  echo
+  echo "Scaling job submitted: ${SJ} (${G} GPUs, any type)."
+  exit 0
+fi
 if [[ "${ONLY_CACHE}" == "1" ]]; then
   HB="${BASE},WARPINDEX_CUDA_ARCH=90,WARPINDEX_BUILD_DIR=${C2}/build/c4b-sm90"
   CB=$(submit c4b-corr-h100 --gres=gpu:h100:1 --cpus-per-task=8 --mem=48G -t 01:00:00 \
