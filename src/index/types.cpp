@@ -115,7 +115,8 @@ void IndexConfig::validate() const {
                             std::to_string(cuda_block_size) + ")");
     }
     if (max_workspace_bytes == 0) throw InvalidArgument("max_workspace_bytes must be > 0");
-    if (distance_kernel != DistanceKernel::kNaive && distance_kernel != DistanceKernel::kTiled) {
+    if (distance_kernel != DistanceKernel::kNaive && distance_kernel != DistanceKernel::kTiled &&
+        distance_kernel != DistanceKernel::kGemm && distance_kernel != DistanceKernel::kGemmTf32) {
       throw InvalidArgument("invalid distance_kernel");
     }
     if (topk_algorithm != TopKAlgorithm::kAuto && topk_algorithm != TopKAlgorithm::kSort &&

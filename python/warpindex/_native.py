@@ -15,6 +15,41 @@ from typing import Optional
 _module: Optional[ModuleType] = None
 _error: Optional[BaseException] = None
 
+
+def _preload_pip_cublas() -> None:  # pragma: no cover - depends on the environment
+    """Load pip's cuBLAS pair (nvidia-cublas-cu12, e.g. pulled in by faiss-gpu)
+    globally before the extension, if it is installed.
+
+    The CUDA build links libcublas.so.12. If the toolkit's copy loads first and
+    a pip package later loads its newer libcublas.so.12, the process ends up
+    with mismatched libcublas/libcublasLt ("undefined symbol ...,
+    libcublasLt.so.12"). Loading one consistent pair first avoids that; cuBLAS
+    12.x is backward compatible with code built against an older 12.x.
+    Set WARPINDEX_NO_CUBLAS_PRELOAD=1 to skip.
+    """
+    import ctypes
+    import os
+
+    if os.environ.get("WARPINDEX_NO_CUBLAS_PRELOAD"):
+        return
+    try:
+        import nvidia.cublas  # type: ignore
+    except ImportError:
+        return
+    for root in getattr(nvidia.cublas, "__path__", []):
+        lib = os.path.join(root, "lib")
+        lt, blas = os.path.join(lib, "libcublasLt.so.12"), os.path.join(lib, "libcublas.so.12")
+        if os.path.exists(lt) and os.path.exists(blas):
+            try:
+                ctypes.CDLL(lt, mode=ctypes.RTLD_GLOBAL)
+                ctypes.CDLL(blas, mode=ctypes.RTLD_GLOBAL)
+            except OSError:
+                pass
+            return
+
+
+_preload_pip_cublas()
+
 try:  # pragma: no cover - depends on the build
     from . import _warpindex as _module  # type: ignore[attr-defined, no-redef]
 except ImportError as exc:  # pragma: no cover - depends on the build

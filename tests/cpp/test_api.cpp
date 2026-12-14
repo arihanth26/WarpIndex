@@ -54,6 +54,15 @@ WI_TEST(distance_kernel_parsing) {
   WI_CHECK_EQ(std::string(distance_kernel_name(DistanceKernel::kTiled)), std::string("tiled"));
   IndexConfig c;
   WI_CHECK(c.distance_kernel == DistanceKernel::kTiled);  // default
+  WI_CHECK(parse_distance_kernel("gemm") == DistanceKernel::kGemm);
+  WI_CHECK(parse_distance_kernel("GEMM_TF32") == DistanceKernel::kGemmTf32);
+  WI_CHECK_EQ(std::string(distance_kernel_name(DistanceKernel::kGemmTf32)), std::string("gemm_tf32"));
+  c.dimension = 8;
+  c.device = Device::cuda(0);
+  for (const char* k : {"naive", "tiled", "gemm", "gemm_tf32"}) {
+    c.distance_kernel = parse_distance_kernel(k);
+    c.validate();  // every named kernel is a valid configuration
+  }
   WI_CHECK(parse_topk_algorithm("Sort") == TopKAlgorithm::kSort);
   WI_CHECK(parse_topk_algorithm("auto") == TopKAlgorithm::kAuto);
   WI_CHECK(parse_topk_algorithm("bitonic") == TopKAlgorithm::kBitonic);
