@@ -55,6 +55,7 @@ class GpuIvfFlatIndex final : public IvfIndex {
   IvfCacheStats cache_stats() const override;
   void reset_cache_stats() override;
   void set_labels(IdView ids, const std::int32_t* labels) override;
+  void set_tags(IdView ids, const std::int64_t* indptr, const std::int32_t* tags) override;
   std::size_t remove_ids(IdView ids) override;
   void export_rows(std::vector<float>& vectors, std::vector<idx_t>& ids,
                    std::vector<std::int32_t>& labels) const override;

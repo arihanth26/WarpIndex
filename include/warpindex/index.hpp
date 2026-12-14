@@ -80,6 +80,16 @@ class Index {
     throw NotSupported("this index type does not support labels");
   }
 
+  /// Phase 12: replaces the tags of existing IDs. Tags of ids[i] are
+  /// tags[indptr[i] .. indptr[i+1]) (CSR, int32 tag ids >= 0, any order,
+  /// duplicates ignored). IDs never given tags carry none.
+  virtual void set_tags(IdView ids, const std::int64_t* indptr, const std::int32_t* tags) {
+    (void)ids;
+    (void)indptr;
+    (void)tags;
+    throw NotSupported("this index type does not support tags");
+  }
+
   /// Phase 6: deletes IDs (tombstones; storage is reclaimed by save/load or
   /// reset). Unknown or already-deleted IDs are ignored. Returns the number of
   /// vectors deleted. Deleted IDs stay reserved (cannot be re-added).

@@ -227,6 +227,109 @@ __device__ void sel_sort(float* sk, std::int32_t* sr, int n) {  // n: power of t
   }
 }
 
+// ---- Phase 12: tag predicates -------------------------------------------------
+// Per list row: a 64-bit signature (OR of each tag's two hashed bits) and the
+// sorted tag list (CSR). A query (AND of up to kMaxQueryTags tags, sorted,
+// -1 padded) first tests the signature, then binary-searches each tag.
+struct TagArgs {
+  const std::uint64_t* sig = nullptr;
+  const std::int64_t* tag_ptr = nullptr;
+  const std::int32_t* tag_vals = nullptr;
+  const std::int32_t* qtags = nullptr;  // rows x stride (tile-local query index)
+  const std::uint64_t* qsig = nullptr;
+  int stride = 0;
+};
+
+__device__ __forceinline__ bool row_has_tags(const TagArgs& t, std::int64_t row, std::int64_t q) {
+  if (t.qtags == nullptr) return true;
+  const std::uint64_t qs = t.qsig[q];
+  if ((t.sig[row] & qs) != qs) return false;
+  const std::int64_t b = t.tag_ptr[row], e = t.tag_ptr[row + 1];
+  for (int i = 0; i < t.stride; ++i) {
+    const std::int32_t want = t.qtags[q * t.stride + i];
+    if (want < 0) break;
+    std::int64_t lo = b, hi = e;
+    while (lo < hi) {
+      const std::int64_t mid = (lo + hi) / 2;
+      if (t.tag_vals[mid] < want) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    if (lo == e || t.tag_vals[lo] != want) return false;
+  }
+  return true;
+}
+
+// Scores `len` rows (row_of(i) gives the storage row) against query q and keeps
+// the best kslot in sk/sr[0, kslot), best first. Rows failing the label mask or
+// the tag predicate are skipped before their distance is computed.
+template <Metric M, typename T, typename RowOf>
+__device__ void select_best_rows(RowOf row_of, std::int64_t len, const T* __restrict__ vecs,
+                                 const float* __restrict__ norms, const std::int32_t* __restrict__ list_ranks,
+                                 const float* __restrict__ qv, float qnorm, std::int64_t d, int kslot,
+                                 const std::int32_t* __restrict__ labels, std::uint64_t mask,
+                                 const TagArgs& tags, std::int64_t q, float* sk, std::int32_t* sr) {
+  constexpr bool kHigher = M != Metric::kL2;
+  const float sentinel = kHigher ? -INFINITY : INFINITY;
+  const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
+  const std::int64_t round = kSelBuf - kslot;
+  for (std::int64_t r0 = 0; r0 < len; r0 += round) {
+    const std::int64_t cnt = len - r0 < round ? len - r0 : round;
+    for (std::int64_t t = warp; t < cnt; t += kScanWarps) {
+      const std::int64_t row = row_of(r0 + t);
+      int ok = 1;
+      if (lane == 0) {
+        if (labels != nullptr) {
+          const std::int32_t l = labels[row];
+          ok = l >= 0 && ((mask >> l) & 1u) != 0;
+        }
+        if (ok) ok = row_has_tags(tags, row, q) ? 1 : 0;
+      }
+      ok = __shfl_sync(0xffffffffu, ok, 0);
+      if (!ok) {
+        if (lane == 0) {
+          sk[kslot + t] = sentinel;
+          sr[kslot + t] = kScanNoRank;
+        }
+        continue;
+      }
+      const T* v = vecs + row * d;
+      float acc = 0.0f;
+      for (std::int64_t j = lane; j < d; j += 32) {
+        const float x = load_elem(v, j);
+        if (M == Metric::kL2) {
+          const float diff = qv[j] - x;
+          acc = fmaf(diff, diff, acc);
+        } else {
+          acc = fmaf(qv[j], x, acc);
+        }
+      }
+#pragma unroll
+      for (int off = 16; off > 0; off >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, off);
+      if (lane == 0) {
+        float sc = acc;
+        if (M == Metric::kCosine) {
+          const float denom = qnorm * norms[row];
+          sc = denom == 0.0f ? 0.0f : sc / denom;
+        }
+        sk[kslot + t] = sc == 0.0f ? 0.0f : sc;
+        sr[kslot + t] = list_ranks[row];
+      }
+    }
+    __syncthreads();
+    int n = 1;
+    while (n < kslot + cnt) n <<= 1;
+    sel_sort<kHigher>(sk, sr, n);
+    for (int i = kslot + threadIdx.x; i < n; i += blockDim.x) {  // clear for the next round
+      sk[i] = sentinel;
+      sr[i] = kScanNoRank;
+    }
+    __syncthreads();
+  }
+}
+
 template <Metric M, typename T>
 __global__ void __launch_bounds__(kScanThreads)
     ivf_scan_select_kernel(const std::int32_t* __restrict__ page_start,
@@ -237,7 +340,7 @@ __global__ void __launch_bounds__(kScanThreads)
                            const float* __restrict__ qnorms, const std::int32_t* __restrict__ probes,
                            std::int64_t nprobe, std::int64_t d, int kslot,
                            const std::int32_t* __restrict__ labels, std::uint64_t mask,
-                           const std::int32_t* __restrict__ counts, float* __restrict__ out_k,
+                           const std::int32_t* __restrict__ counts, TagArgs tags, float* __restrict__ out_k,
                            std::int32_t* __restrict__ out_r) {
   constexpr bool kHigher = M != Metric::kL2;
   const float sentinel = kHigher ? -INFINITY : INFINITY;
@@ -253,63 +356,48 @@ __global__ void __launch_bounds__(kScanThreads)
   if (!(counts != nullptr && p >= counts[q])) {
     const std::int32_t list = probes[q * nprobe + p];
     const std::int64_t beg = list_beg[list], len = list_len[list];
-    const float* qv = queries + q * d;
-    const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
-    const std::int64_t round = kSelBuf - kslot;
-    for (std::int64_t r0 = 0; r0 < len; r0 += round) {
-      const std::int64_t cnt = len - r0 < round ? len - r0 : round;
-      for (std::int64_t t = warp; t < cnt; t += kScanWarps) {
-        const std::int64_t i = r0 + t;
-        const std::int64_t row =
-            page_table != nullptr
-                ? static_cast<std::int64_t>(page_table[page_start[list] + i / kPageRows]) * kPageRows +
-                      i % kPageRows
-                : beg + i;
-        const T* v = vecs + row * d;
-        float acc = 0.0f;
-        for (std::int64_t j = lane; j < d; j += 32) {
-          const float x = load_elem(v, j);
-          if (M == Metric::kL2) {
-            const float diff = qv[j] - x;
-            acc = fmaf(diff, diff, acc);
-          } else {
-            acc = fmaf(qv[j], x, acc);
-          }
-        }
-#pragma unroll
-        for (int off = 16; off > 0; off >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, off);
-        if (lane == 0) {
-          bool keep = true;
-          if (labels != nullptr) {
-            const std::int32_t l = labels[row];
-            keep = l >= 0 && ((mask >> l) & 1u) != 0;
-          }
-          float sc = sentinel;
-          std::int32_t rk = kScanNoRank;
-          if (keep) {
-            sc = acc;
-            if (M == Metric::kCosine) {
-              const float denom = qnorms[q] * norms[row];
-              sc = denom == 0.0f ? 0.0f : sc / denom;
-            }
-            sc = sc == 0.0f ? 0.0f : sc;
-            rk = list_ranks[row];
-          }
-          sk[kslot + t] = sc;
-          sr[kslot + t] = rk;
-        }
-      }
-      __syncthreads();
-      int n = 1;
-      while (n < kslot + cnt) n <<= 1;
-      sel_sort<kHigher>(sk, sr, n);
-      for (int i = kslot + threadIdx.x; i < n; i += blockDim.x) {  // clear for the next round
-        sk[i] = sentinel;
-        sr[i] = kScanNoRank;
-      }
-      __syncthreads();
-    }
+    auto row_of = [=](std::int64_t i) -> std::int64_t {
+      return page_table != nullptr
+                 ? static_cast<std::int64_t>(page_table[page_start[list] + i / kPageRows]) * kPageRows +
+                       i % kPageRows
+                 : beg + i;
+    };
+    select_best_rows<M>(row_of, len, vecs, norms, list_ranks, queries + q * d,
+                        qnorms != nullptr ? qnorms[q] : 0.0f, d, kslot, labels, mask, tags, q, sk, sr);
   }
+  for (int i = threadIdx.x; i < kslot; i += blockDim.x) {
+    out_k[base + i] = sk[i];
+    out_r[base + i] = sr[i];
+  }
+}
+
+// Phase 12 exact path: block b answers tile query ex_q[b] from the rows of its
+// shortest tag posting list (list-order positions), writing kslot candidates
+// to probe segment 0 of that query (the IVF scan left all its segments empty).
+template <Metric M, typename T>
+__global__ void __launch_bounds__(kScanThreads)
+    tag_exact_kernel(const T* __restrict__ vecs, const float* __restrict__ norms,
+                     const std::int32_t* __restrict__ list_ranks, const float* __restrict__ queries,
+                     const float* __restrict__ qnorms, std::int64_t d, int kslot, std::int64_t nprobe,
+                     const std::int32_t* __restrict__ post_rows, const std::int64_t* __restrict__ ex_beg,
+                     const std::int64_t* __restrict__ ex_len, const std::int32_t* __restrict__ ex_q,
+                     const std::int32_t* __restrict__ labels, std::uint64_t mask, TagArgs tags,
+                     float* __restrict__ out_k, std::int32_t* __restrict__ out_r) {
+  constexpr bool kHigher = M != Metric::kL2;
+  const float sentinel = kHigher ? -INFINITY : INFINITY;
+  __shared__ float sk[kSelBuf];
+  __shared__ std::int32_t sr[kSelBuf];
+  for (int i = threadIdx.x; i < kSelBuf; i += blockDim.x) {
+    sk[i] = sentinel;
+    sr[i] = kScanNoRank;
+  }
+  __syncthreads();
+  const std::int64_t q = ex_q[blockIdx.x];
+  const std::int64_t beg = ex_beg[blockIdx.x];
+  auto row_of = [=](std::int64_t i) -> std::int64_t { return post_rows[beg + i]; };
+  select_best_rows<M>(row_of, ex_len[blockIdx.x], vecs, norms, list_ranks, queries + q * d,
+                      qnorms != nullptr ? qnorms[q] : 0.0f, d, kslot, labels, mask, tags, q, sk, sr);
+  const std::int64_t base = q * nprobe * kslot;
   for (int i = threadIdx.x; i < kslot; i += blockDim.x) {
     out_k[base + i] = sk[i];
     out_r[base + i] = sr[i];
@@ -348,6 +436,9 @@ struct GpuIvfFlatIndex::Impl {
     DeviceBuffer<std::int32_t> d_rb;
     DeviceBuffer<float> d_out_s;
     DeviceBuffer<idx_t> d_out_i;
+    DeviceBuffer<std::int32_t> d_qtags, d_exq;
+    DeviceBuffer<std::uint64_t> d_qsig;
+    DeviceBuffer<std::int64_t> d_exb, d_exl;
   } ws;
   std::mutex ws_mutex;
 
@@ -377,6 +468,32 @@ struct GpuIvfFlatIndex::Impl {
   DeviceBuffer<idx_t> ids_by_rank;
   DeviceBuffer<std::int32_t> list_labels;
   bool labels_dirty = true;
+  // ---- Phase 12: tags. Host CSR per insertion row (sorted, unique); device
+  // copies in list order, rebuilt lazily (tags_dirty) after add / set_tags.
+  std::vector<std::int64_t> row_tag_ptr{0};
+  std::vector<std::int32_t> row_tag_vals;
+  bool has_tags = false, tags_dirty = true;
+  DeviceBuffer<std::int64_t> d_tag_ptr;
+  DeviceBuffer<std::int32_t> d_tag_vals;
+  DeviceBuffer<std::uint64_t> d_sig;
+  DeviceBuffer<std::int32_t> d_post_rows;   // per tag: list positions, ascending
+  std::vector<std::int64_t> h_post_ptr{0};  // vocab + 1
+  std::vector<std::int64_t> h_tlc_ptr{0};   // per tag: (list, count) pairs, by list
+  std::vector<std::int32_t> h_tlc_list, h_tlc_cnt;
+  void extend_tag_rows() {
+    while (row_tag_ptr.size() < store.size() + 1) row_tag_ptr.push_back(row_tag_ptr.back());
+  }
+  std::size_t tag_vocab() const noexcept { return h_post_ptr.size() - 1; }
+  std::int64_t posting_len(std::int32_t t) const noexcept {
+    return t >= 0 && static_cast<std::size_t>(t) < tag_vocab() ? h_post_ptr[t + 1] - h_post_ptr[t] : 0;
+  }
+  std::int32_t tag_list_count(std::int32_t t, std::int32_t list) const noexcept {
+    if (t < 0 || static_cast<std::size_t>(t) >= tag_vocab()) return 0;
+    const auto b = h_tlc_list.begin() + h_tlc_ptr[t], e = h_tlc_list.begin() + h_tlc_ptr[t + 1];
+    const auto it = std::lower_bound(b, e, list);
+    return it != e && *it == list ? h_tlc_cnt[static_cast<std::size_t>(it - h_tlc_list.begin())] : 0;
+  }
+  void upload_tags();
   std::int64_t max_list = 0;
 
   // ---- GPU list cache (gpu_cache_bytes > 0): paged arena ----
@@ -494,6 +611,7 @@ void GpuIvfFlatIndex::Impl::rebuild() {
   h_offsets = std::move(L.offsets);
   max_list = L.max_list;
   labels_dirty = true;
+  tags_dirty = true;
   if (cached()) setup_cache();
 }
 
@@ -607,6 +725,87 @@ bool GpuIvfFlatIndex::Impl::make_room(std::size_t need_pages, const std::vector<
     evict_list(best);
   }
   return true;
+}
+
+namespace {
+std::uint64_t tag_sig(std::int32_t t) {  // two hashed bits per tag (splitmix64)
+  std::uint64_t z = static_cast<std::uint64_t>(t) + 0x9E3779B97F4A7C15ull;
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+  z ^= z >> 31;
+  return (std::uint64_t{1} << (z & 63u)) | (std::uint64_t{1} << ((z >> 6) & 63u));
+}
+}  // namespace
+
+void GpuIvfFlatIndex::Impl::upload_tags() {
+  if (!tags_dirty) return;
+  extend_tag_rows();
+  const std::size_t n = list_rows.size();
+  std::vector<std::int64_t> tp(n + 1, 0);
+  for (std::size_t p = 0; p < n; ++p) {
+    const std::size_t r = static_cast<std::size_t>(list_rows[p]);
+    tp[p + 1] = tp[p] + (row_tag_ptr[r + 1] - row_tag_ptr[r]);
+  }
+  const std::size_t nnz = static_cast<std::size_t>(tp[n]);
+  std::vector<std::int32_t> tv(nnz);
+  std::vector<std::uint64_t> sig(n, 0);
+  std::int32_t vmax = -1;
+  for (std::size_t p = 0; p < n; ++p) {
+    const std::size_t r = static_cast<std::size_t>(list_rows[p]);
+    std::int64_t o = tp[p];
+    for (std::int64_t j = row_tag_ptr[r]; j < row_tag_ptr[r + 1]; ++j) {
+      const std::int32_t t = row_tag_vals[static_cast<std::size_t>(j)];
+      tv[static_cast<std::size_t>(o++)] = t;
+      sig[p] |= tag_sig(t);
+      vmax = std::max(vmax, t);
+    }
+  }
+  const std::size_t vocab = static_cast<std::size_t>(vmax + 1);
+  // Posting lists: list positions per tag, ascending (lists are contiguous, so
+  // the positions of one tag are grouped by list).
+  h_post_ptr.assign(vocab + 1, 0);
+  for (std::int32_t t : tv) ++h_post_ptr[static_cast<std::size_t>(t) + 1];
+  for (std::size_t t = 0; t < vocab; ++t) h_post_ptr[t + 1] += h_post_ptr[t];
+  std::vector<std::int32_t> post(nnz);
+  {
+    std::vector<std::int64_t> cur(h_post_ptr.begin(), h_post_ptr.end() - 1);
+    for (std::size_t p = 0; p < n; ++p) {
+      for (std::int64_t j = tp[p]; j < tp[p + 1]; ++j) {
+        post[static_cast<std::size_t>(cur[static_cast<std::size_t>(tv[static_cast<std::size_t>(j)])]++)] =
+            static_cast<std::int32_t>(p);
+      }
+    }
+  }
+  // Per tag: (list, count) runs, ascending list id.
+  h_tlc_ptr.assign(vocab + 1, 0);
+  h_tlc_list.clear();
+  h_tlc_cnt.clear();
+  for (std::size_t t = 0; t < vocab; ++t) {
+    std::int32_t cur_list = -1;
+    for (std::int64_t j = h_post_ptr[t]; j < h_post_ptr[t + 1]; ++j) {
+      const std::size_t pos = static_cast<std::size_t>(post[static_cast<std::size_t>(j)]);
+      const std::int32_t l = list_of[static_cast<std::size_t>(list_rows[pos])];
+      if (l != cur_list) {
+        h_tlc_list.push_back(l);
+        h_tlc_cnt.push_back(0);
+        cur_list = l;
+      }
+      ++h_tlc_cnt.back();
+    }
+    h_tlc_ptr[t + 1] = static_cast<std::int64_t>(h_tlc_list.size());
+  }
+  DeviceGuard guard(dev);
+  cudaStream_t s = stream.get();
+  d_tag_ptr = DeviceBuffer<std::int64_t>(n + 1, dev);
+  d_tag_ptr.copy_from_host(tp.data(), n + 1, 0, s);
+  d_tag_vals = DeviceBuffer<std::int32_t>(std::max<std::size_t>(nnz, 1), dev);
+  if (nnz) d_tag_vals.copy_from_host(tv.data(), nnz, 0, s);
+  d_sig = DeviceBuffer<std::uint64_t>(std::max<std::size_t>(n, 1), dev);
+  if (n) d_sig.copy_from_host(sig.data(), n, 0, s);
+  d_post_rows = DeviceBuffer<std::int32_t>(std::max<std::size_t>(nnz, 1), dev);
+  if (nnz) d_post_rows.copy_from_host(post.data(), nnz, 0, s);
+  stream.synchronize();
+  tags_dirty = false;
 }
 
 void GpuIvfFlatIndex::Impl::upload_labels() {
@@ -735,6 +934,48 @@ void GpuIvfFlatIndex::set_labels(IdView ids, const std::int32_t* labels) {
   impl_->labels_dirty = true;
 }
 
+void GpuIvfFlatIndex::set_tags(IdView ids, const std::int64_t* indptr, const std::int32_t* tags) {
+  Impl& im = *impl_;
+  if (ids.size == 0) return;
+  if (ids.data == nullptr || indptr == nullptr) throw InvalidArgument("set_tags: null ids or indptr");
+  for (std::size_t i = 0; i < ids.size; ++i) {
+    if (indptr[i + 1] < indptr[i]) throw InvalidArgument("set_tags: indptr must be non-decreasing");
+  }
+  if (indptr[ids.size] > indptr[0] && tags == nullptr) throw InvalidArgument("set_tags: null tags");
+  for (std::int64_t j = indptr[0]; j < indptr[ids.size]; ++j) {
+    if (tags[j] < 0) throw InvalidArgument("set_tags: tag ids must be >= 0");
+  }
+  im.extend_tag_rows();
+  const std::size_t n = im.store.size();
+  std::vector<std::int64_t> repl(n, -1);
+  for (std::size_t i = 0; i < ids.size; ++i) {
+    const std::int64_t r = im.labels.row_of(ids.data[i]);
+    if (r < 0) throw InvalidArgument("set_tags: unknown or deleted id " + std::to_string(ids.data[i]));
+    repl[static_cast<std::size_t>(r)] = static_cast<std::int64_t>(i);
+  }
+  std::vector<std::int64_t> ptr(n + 1, 0);
+  std::vector<std::int32_t> vals;
+  vals.reserve(im.row_tag_vals.size() + static_cast<std::size_t>(indptr[ids.size] - indptr[0]));
+  std::vector<std::int32_t> row;
+  for (std::size_t r = 0; r < n; ++r) {
+    if (repl[r] >= 0) {
+      const std::size_t i = static_cast<std::size_t>(repl[r]);
+      row.assign(tags + indptr[i], tags + indptr[i + 1]);
+      std::sort(row.begin(), row.end());
+      row.erase(std::unique(row.begin(), row.end()), row.end());
+      vals.insert(vals.end(), row.begin(), row.end());
+    } else {
+      vals.insert(vals.end(), im.row_tag_vals.begin() + im.row_tag_ptr[r],
+                  im.row_tag_vals.begin() + im.row_tag_ptr[r + 1]);
+    }
+    ptr[r + 1] = static_cast<std::int64_t>(vals.size());
+  }
+  im.row_tag_ptr = std::move(ptr);
+  im.row_tag_vals = std::move(vals);
+  im.has_tags = true;
+  im.tags_dirty = true;
+}
+
 std::size_t GpuIvfFlatIndex::remove_ids(IdView ids) {
   const std::size_t n = impl_->labels.remove(ids).size();
   if (n) impl_->labels_dirty = true;
@@ -779,6 +1020,10 @@ void GpuIvfFlatIndex::reset() {
   im.h_ranks = Pinned<std::int32_t>();
   im.pages = 0;
   im.labels_dirty = true;
+  im.row_tag_ptr.assign(1, 0);
+  im.row_tag_vals.clear();
+  im.has_tags = false;
+  im.tags_dirty = true;
   im.sizes.assign(is_trained() ? im.ivf.nlist : 0, 0);
   im.max_list = 0;
 }
@@ -873,8 +1118,59 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
   // vectors (filter-aware probing, same rule as the CPU reference).
   const bool filtered = !im.labels.unfiltered(params.label_mask);
   if (filtered && im.cached()) throw NotSupported("the GPU list cache does not support filtered search yet");
+  // Phase 12: tag predicates (AND of up to kMaxQueryTags tags per query).
+  const bool tagged = params.query_tags != nullptr;
+  const std::size_t tstride = tagged ? static_cast<std::size_t>(params.query_tag_stride) : 0;
+  std::vector<std::int32_t> qtags;           // nq x tstride, sorted, unique, -1 padded
+  std::vector<std::uint64_t> qsig;           // nq
+  std::vector<std::int64_t> ex_beg, ex_len;  // per query: shortest posting list
+  std::vector<char> exact;                   // per query: answered from its posting list
+  if (tagged) {
+    if (!im.has_tags) throw InvalidArgument("query_tags given but set_tags() was never called");
+    if (im.cached()) throw NotSupported("the GPU list cache does not support tag filters");
+    if (k > static_cast<std::size_t>(kSelMaxK) || im.config.topk_algorithm == TopKAlgorithm::kBitonic ||
+        im.config.topk_algorithm == TopKAlgorithm::kSort) {
+      throw NotSupported("tag filters need k <= 64 and the in-scan IVF scan (topk auto or fused)");
+    }
+    im.upload_tags();
+    qtags.assign(nq * tstride, -1);
+    qsig.assign(nq, 0);
+    ex_beg.assign(nq, 0);
+    ex_len.assign(nq, 0);
+    exact.assign(nq, 0);
+    const double limit = params.tag_exact_fraction * static_cast<double>(size());
+    std::vector<std::int32_t> t;
+    for (std::size_t q = 0; q < nq; ++q) {
+      t.clear();
+      for (std::size_t j = 0; j < tstride; ++j) {
+        const std::int32_t v = params.query_tags[q * tstride + j];
+        if (v >= 0) t.push_back(v);
+      }
+      std::sort(t.begin(), t.end());
+      t.erase(std::unique(t.begin(), t.end()), t.end());
+      std::int64_t est = static_cast<std::int64_t>(size());
+      std::int32_t best = -1;
+      for (std::size_t j = 0; j < t.size(); ++j) {
+        qtags[q * tstride + j] = t[j];
+        qsig[q] |= tag_sig(t[j]);
+        const std::int64_t len = im.posting_len(t[j]);
+        if (best < 0 || len < est) {
+          est = len;
+          best = t[j];
+        }
+      }
+      if (best < 0) continue;  // no tags in this query: unfiltered by tags
+      // Selectivity planner: few candidates -> exact over the shortest posting list.
+      if (est == 0 || params.tag_exact_fraction >= 1.0 || static_cast<double>(est) <= limit) {
+        exact[q] = 1;
+        ex_beg[q] = est > 0 ? im.h_post_ptr[static_cast<std::size_t>(best)] : 0;
+        ex_len[q] = est;
+      }
+    }
+  }
+  const bool tag_aware = tagged && params.tag_aware_probing;
   const std::size_t ncand =
-      filtered ? ::warpindex::detail::filtered_candidates(nprobe, im.ivf.nlist) : nprobe;
+      filtered || tag_aware ? ::warpindex::detail::filtered_candidates(nprobe, im.ivf.nlist) : nprobe;
   SearchParams cp;
   cp.k = static_cast<std::int64_t>(ncand);
   const SearchResult coarse = im.coarse->search(queries, cp);
@@ -886,14 +1182,37 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
     }
     im.upload_labels();
   }
-  const bool adaptive = params.adaptive_ratio > 0.0 || filtered;  // variable probe counts
+  const bool adaptive = params.adaptive_ratio > 0.0 || filtered || tagged;  // variable probe counts
   std::vector<std::int32_t> probes(nq * nprobe, 0);
   std::vector<std::int32_t> counts(nq, static_cast<std::int32_t>(nprobe));
   for (std::size_t q = 0; q < nq; ++q) {
+    if (tagged && exact[q]) {
+      counts[q] = 0;  // answered by the exact path
+      continue;
+    }
+    if (tag_aware && qtags[q * tstride] >= 0) {
+      // Filter-aware probing for tags: nearest lists whose smallest tag count
+      // (an upper bound on matches for several tags) is non-zero.
+      std::size_t c = 0;
+      for (std::size_t j = 0; j < ncand && c < nprobe; ++j) {
+        const idx_t l = coarse.ids[q * ncand + j];
+        if (l < 0) break;
+        bool ok = true;
+        for (std::size_t u = 0; u < tstride && ok; ++u) {
+          const std::int32_t tg = qtags[q * tstride + u];
+          if (tg < 0) break;
+          ok = im.tag_list_count(tg, static_cast<std::int32_t>(l)) > 0;
+        }
+        if (ok) probes[q * nprobe + c++] = static_cast<std::int32_t>(l);
+      }
+      counts[q] = static_cast<std::int32_t>(c);
+      continue;
+    }
     counts[q] = static_cast<std::int32_t>(::warpindex::detail::select_probes(
         metric, coarse.scores.data() + q * ncand, coarse.ids.data() + q * ncand, ncand, nprobe,
         params.adaptive_ratio, filtered ? &hist : nullptr, params.label_mask, probes.data() + q * nprobe));
   }
+  if (tagged) im.upload_labels();  // the scan also drops deleted rows
 
   DeviceGuard guard(im.dev);
   cudaStream_t s = im.stream.get();
@@ -926,7 +1245,7 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
   DeviceBuffer<std::int32_t>& d_rb = reuse_buffer(im.ws.d_rb, tile * cand, im.dev);
   DeviceBuffer<float>& d_out_s = reuse_buffer(im.ws.d_out_s, tile * k, im.dev);
   DeviceBuffer<idx_t>& d_out_i = reuse_buffer(im.ws.d_out_i, tile * k, im.dev);
-  const std::int32_t* lbl = filtered ? im.list_labels.data() : nullptr;
+  const std::int32_t* lbl = filtered || tagged ? im.list_labels.data() : nullptr;
 
   // Query chunks: up to `tile` queries; with the GPU cache, also as many as
   // keep the pages of the chunk's unpinned lists within the evictable pages.
@@ -992,6 +1311,28 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
     d_q.copy_from_host(queries.row(q0), rows * d, 0, s);
     d_probes.copy_from_host(probes.data() + q0 * nprobe, rows * nprobe, 0, s);
     if (adaptive) d_counts.copy_from_host(counts.data() + q0, rows, 0, s);
+    TagArgs targs;
+    std::vector<std::int32_t> ex_q;
+    std::vector<std::int64_t> ex_b, ex_l;
+    if (tagged) {
+      DeviceBuffer<std::int32_t>& d_qtags = reuse_buffer(im.ws.d_qtags, tile * tstride, im.dev);
+      DeviceBuffer<std::uint64_t>& d_qsig = reuse_buffer(im.ws.d_qsig, tile, im.dev);
+      d_qtags.copy_from_host(qtags.data() + q0 * tstride, rows * tstride, 0, s);
+      d_qsig.copy_from_host(qsig.data() + q0, rows, 0, s);
+      targs.sig = im.d_sig.data();
+      targs.tag_ptr = im.d_tag_ptr.data();
+      targs.tag_vals = im.d_tag_vals.data();
+      targs.qtags = d_qtags.data();
+      targs.qsig = d_qsig.data();
+      targs.stride = static_cast<int>(tstride);
+      for (std::size_t r = 0; r < rows; ++r) {
+        if (exact[q0 + r] && ex_len[q0 + r] > 0) {
+          ex_q.push_back(static_cast<std::int32_t>(r));
+          ex_b.push_back(ex_beg[q0 + r]);
+          ex_l.push_back(ex_len[q0 + r]);
+        }
+      }
+    }
     if (timed) e1.record(s);
     if (im.cosine()) {
       launch_row_norms(d_q.data(), static_cast<std::int64_t>(rows), static_cast<std::int64_t>(d), d_qn.data(),
@@ -1011,7 +1352,18 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
       if (in_scan) {
         ivf_scan_select_kernel<MM><<<grid, kScanThreads, 0, s>>>(
             pst, ptab, vec_ptr, bn, im.list_beg.data(), im.list_len.data(), ranks, d_q.data(), qn,
-            d_probes.data(), np, dd, kslot, lbl, params.label_mask, cnt, d_ka.data(), d_ra.data());
+            d_probes.data(), np, dd, kslot, lbl, params.label_mask, cnt, targs, d_ka.data(), d_ra.data());
+        if (!ex_q.empty()) {  // after the scan (same stream): fill segment 0 of exact-path queries
+          DeviceBuffer<std::int32_t>& d_exq = reuse_buffer(im.ws.d_exq, ex_q.size(), im.dev);
+          DeviceBuffer<std::int64_t>& d_exb = reuse_buffer(im.ws.d_exb, ex_q.size(), im.dev);
+          DeviceBuffer<std::int64_t>& d_exl = reuse_buffer(im.ws.d_exl, ex_q.size(), im.dev);
+          d_exq.copy_from_host(ex_q.data(), ex_q.size(), 0, s);
+          d_exb.copy_from_host(ex_b.data(), ex_b.size(), 0, s);
+          d_exl.copy_from_host(ex_l.data(), ex_l.size(), 0, s);
+          tag_exact_kernel<MM><<<static_cast<unsigned>(ex_q.size()), kScanThreads, 0, s>>>(
+              vec_ptr, bn, ranks, d_q.data(), qn, dd, kslot, np, im.d_post_rows.data(), d_exb.data(),
+              d_exl.data(), d_exq.data(), lbl, params.label_mask, targs, d_ka.data(), d_ra.data());
+        }
       } else {
         ivf_scan_kernel<MM><<<grid, kScanThreads, 0, s>>>(
             pst, ptab, vec_ptr, bn, im.list_beg.data(), im.list_len.data(), ranks, d_q.data(), qn,

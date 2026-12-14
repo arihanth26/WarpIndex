@@ -96,6 +96,20 @@ class _IndexBase:
             raise ValueError("ids and labels must have the same length")
         self._index.set_labels(ids, labels)
 
+    def set_tags(self, ids, indptr, tags) -> None:
+        """Phase 12: replace the tags of existing IDs (GPU IVF-Flat).
+
+        CSR layout: the tags of ``ids[i]`` are ``tags[indptr[i]:indptr[i + 1]]``
+        (non-negative int32 tag ids, any order). A ``scipy.sparse.csr_matrix``
+        with one row per id can be passed as ``indptr=m.indptr, tags=m.indices``.
+        """
+        ids = self._as_ids(ids)
+        indptr = np.ascontiguousarray(np.asarray(indptr), dtype=np.int64).reshape(-1)
+        tags = np.ascontiguousarray(np.asarray(tags), dtype=np.int32).reshape(-1)
+        if indptr.shape[0] != ids.shape[0] + 1:
+            raise ValueError("indptr must have len(ids) + 1 entries")
+        self._index.set_tags(ids, indptr, tags)
+
     def remove(self, ids) -> int:
         """Delete IDs (unknown IDs are ignored). Returns the number deleted."""
         return int(self._index.remove_ids(self._as_ids(ids)))
@@ -114,7 +128,8 @@ class _IndexBase:
     # ----------------------------------------------------------------- search
     def search(self, queries, k: int, *, collect_timings: bool = False, nprobe: Optional[int] = None,
                labels: Optional[Iterable[int]] = None, label_mask: Optional[int] = None,
-               adaptive_ratio: float = 0.0, rerank: int = 0) -> Tuple[np.ndarray, np.ndarray]:
+               adaptive_ratio: float = 0.0, rerank: int = 0, tags=None, tag_exact_fraction: float = 1e-3,
+               tag_aware: bool = True) -> Tuple[np.ndarray, np.ndarray]:
         """Return ``(scores, ids)`` of shape ``(nq, k)``.
 
         A 1-D ``queries`` array is a single query. Scores are float32 squared
@@ -123,7 +138,11 @@ class _IndexBase:
 
         ``labels`` / ``label_mask`` restrict results to vectors with those
         labels. IVF indexes also accept ``nprobe`` and ``adaptive_ratio``;
-        IVF-PQ accepts ``rerank``. ``collect_timings=True`` (CUDA) stores
+        IVF-PQ accepts ``rerank``. GPU IVF-Flat accepts ``tags``: an
+        ``(nq, T)`` int array (T <= 4, -1 = unused) of tags each result must
+        carry (AND), with ``tag_exact_fraction`` (selectivity planner) and
+        ``tag_aware`` (probe only lists holding matches); see set_tags.
+        ``collect_timings=True`` (CUDA) stores
         CUDA-event phase timings in ``self.last_timings``.
         """
         k = _check_int("k", k, 1)
@@ -140,8 +159,16 @@ class _IndexBase:
         if not 0 <= mask <= ALL_LABELS:
             raise ValueError("label_mask must fit in 64 bits")
         rerank = _check_int("rerank", rerank, 0)
+        qt = None
+        if tags is not None:
+            qt = np.ascontiguousarray(np.asarray(tags), dtype=np.int32)
+            if qt.ndim == 1:
+                qt = qt.reshape(-1, 1)
+            if qt.ndim != 2 or qt.shape[0] != q.shape[0] or not 1 <= qt.shape[1] <= 4:
+                raise ValueError("tags must have shape (nq, T) with 1 <= T <= 4")
         scores, ids, timings = self._index.search(q, k, bool(collect_timings), int(nprobe or 0), mask,
-                                                  float(adaptive_ratio), rerank)
+                                                  float(adaptive_ratio), rerank, qt, float(tag_exact_fraction),
+                                                  bool(tag_aware))
         self.last_timings = timings if collect_timings else None
         return scores, ids
 

@@ -138,6 +138,26 @@ struct SearchParams {
   /// IVF-PQ only: re-score the best k * rerank approximate candidates exactly
   /// (needs IvfPqConfig::keep_raw). 0 = return approximate (PQ) scores.
   std::int64_t rerank = 0;
+
+  /// Phase 12 (GPU IVF-Flat): per-query tag predicates. `query_tags` points to
+  /// nq x query_tag_stride int32 tag ids (row-major; -1 = unused slot). A
+  /// vector matches a query if it carries every listed tag (AND). At most
+  /// kMaxQueryTags per query; nullptr = no tag filter. The array must stay
+  /// valid for the duration of the call. Needs tags set with set_tags().
+  const std::int32_t* query_tags = nullptr;
+  std::int64_t query_tag_stride = 0;
+  /// Selectivity planner: a tag-filtered query whose estimated match count
+  /// (its smallest tag posting list) is at most this fraction of the index is
+  /// answered exactly from that posting list instead of by IVF.
+  /// 0 = never (always IVF), >= 1 = always exact.
+  double tag_exact_fraction = 1e-3;
+  /// Probe only inverted lists that contain matching vectors (per-list tag
+  /// counts; for several tags the smallest count is used as an upper bound).
+  /// false = probe the nprobe nearest lists and filter inside them.
+  bool tag_aware_probing = true;
 };
+
+/// Most tags in one query predicate (SearchParams::query_tag_stride).
+inline constexpr std::int64_t kMaxQueryTags = 4;
 
 }  // namespace warpindex

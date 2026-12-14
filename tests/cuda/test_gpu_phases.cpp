@@ -9,6 +9,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -480,6 +483,137 @@ WI_TEST(gpu_pruned_select_equals_unpruned) {
         }
       }
     }
+  }
+}
+
+// Phase 12: tag predicates (AND of 1-2 tags) on GPU IVF-Flat.
+WI_TEST(gpu_ivf_tag_filters) {
+  require_gpu();
+  Data D;
+  const std::size_t n = D.n, d = D.d;
+  // Tags: 0-4 per vector, skewed (tag t has probability ~ 1 / (t + 2)), plus a
+  // cluster-correlated tag 39 on rows whose first coordinate is small.
+  std::vector<std::int64_t> indptr{0};
+  std::vector<std::int32_t> tags;
+  std::mt19937 rng(7);
+  std::uniform_real_distribution<double> u(0.0, 1.0);
+  std::vector<std::vector<std::int32_t>> row_tags(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    for (std::int32_t tg = 0; tg < 38; ++tg) {
+      if (u(rng) < 0.6 / (tg + 2)) row_tags[i].push_back(tg);
+    }
+    if (D.x[i * d] < 0.05f) row_tags[i].push_back(39);
+    for (std::int32_t tg : row_tags[i]) tags.push_back(tg);
+    indptr.push_back(static_cast<std::int64_t>(tags.size()));
+  }
+  // Queries: 1 or 2 tags, from common to rare (and one unknown tag).
+  const std::size_t nq = 40;
+  const std::vector<float> qs = wi::random_matrix(nq, d, 21);
+  std::vector<std::int32_t> qt(nq * 2, -1);
+  for (std::size_t q = 0; q < nq; ++q) {
+    qt[q * 2] = static_cast<std::int32_t>(q % 39 == 38 ? 39 : q % 30);
+    if (q % 3 == 0) qt[q * 2 + 1] = static_cast<std::int32_t>((q * 7) % 12);
+  }
+  qt[(nq - 1) * 2] = 77;  // unknown tag: no results
+  auto has_all = [&](std::size_t row, std::size_t q) {
+    for (int j = 0; j < 2; ++j) {
+      const std::int32_t want = qt[q * 2 + j];
+      if (want < 0) continue;
+      if (std::find(row_tags[row].begin(), row_tags[row].end(), want) == row_tags[row].end()) return false;
+    }
+    return true;
+  };
+  std::map<idx_t, std::size_t> row_of_id;
+  for (std::size_t i = 0; i < n; ++i) row_of_id[D.ids[i]] = i;
+  for (Metric m : {Metric::kL2, Metric::kInnerProduct, Metric::kCosine}) {
+    IvfConfig v;
+    v.nlist = 32;
+    v.nprobe = 4;
+    v.kmeans_iters = 5;
+    auto ix = make_ivf_flat_index(cfg(d, m, Device::cuda(0)), v);
+    ix->train(wi::view(D.x, d));
+    ix->add_with_ids(wi::view(D.x, d), IdView{D.ids.data(), n});
+    ix->set_tags(IdView{D.ids.data(), n}, indptr.data(), tags.data());
+    const MatrixView qv{qs.data(), nq, d};
+    auto run = [&](std::int64_t k, std::int64_t nprobe, double frac, bool aware) {
+      SearchParams p = wi::sp(k, nprobe);
+      p.query_tags = qt.data();
+      p.query_tag_stride = 2;
+      p.tag_exact_fraction = frac;
+      p.tag_aware_probing = aware;
+      return ix->search(qv, p);
+    };
+    for (std::int64_t k : {1, 10, 64}) {
+      const auto ex = run(k, 4, 1.0, true);           // every query exact
+      const auto full = run(k, 32, 0.0, false);       // IVF over all lists
+      const auto full_aware = run(k, 32, 0.0, true);  // all lists that hold matches
+      WI_CHECK(ex.ids == full.ids);                   // same scoring code -> identical
+      WI_CHECK(ex.scores == full.scores);
+      WI_CHECK(ex.ids == full_aware.ids);
+      const auto a4 = run(k, 4, 0.0, true), u4 = run(k, 4, 0.0, false), p4 = run(k, 4, 1e-2, true);
+      for (const SearchResult* r : {&ex, &full, &full_aware, &a4, &u4, &p4}) {
+        for (std::size_t q = 0; q < nq; ++q) {
+          std::set<idx_t> seen;
+          for (std::int64_t j = 0; j < k; ++j) {
+            const idx_t id = r->ids[q * static_cast<std::size_t>(k) + static_cast<std::size_t>(j)];
+            if (id == kInvalidId) continue;
+            WI_CHECK(seen.insert(id).second);
+            WI_CHECK(has_all(row_of_id.at(id), q));  // predicate holds for every result
+          }
+        }
+      }
+      // The exact path returns min(k, matches) results per query.
+      for (std::size_t q = 0; q < nq; ++q) {
+        std::size_t matches = 0;
+        for (std::size_t i = 0; i < n; ++i) matches += has_all(i, q);
+        std::size_t got = 0;
+        for (std::int64_t j = 0; j < k; ++j) got += ex.ids[q * static_cast<std::size_t>(k) + j] != kInvalidId;
+        WI_CHECK_EQ(got, std::min<std::size_t>(matches, static_cast<std::size_t>(k)));
+      }
+    }
+    // Brute-force reference (double) agrees with the exact path within rounding.
+    {
+      const std::int64_t k = 10;
+      const auto ex = run(k, 4, 1.0, true);
+      std::size_t same = 0, total = 0;
+      for (std::size_t q = 0; q < nq; ++q) {
+        std::vector<std::pair<double, idx_t>> c;
+        for (std::size_t i = 0; i < n; ++i) {
+          if (!has_all(i, q)) continue;
+          double dot = 0, dd = 0, qn = 0, xn = 0;
+          for (std::size_t j = 0; j < d; ++j) {
+            const double a = qs[q * d + j], b = D.x[i * d + j];
+            dot += a * b;
+            dd += (a - b) * (a - b);
+            qn += a * a;
+            xn += b * b;
+          }
+          const double sc =
+              m == Metric::kL2 ? dd : (m == Metric::kInnerProduct ? -dot : -dot / std::sqrt(qn * xn));
+          c.push_back({sc, D.ids[i]});
+        }
+        std::sort(c.begin(), c.end());
+        std::set<idx_t> truth;
+        for (std::size_t j = 0; j < std::min<std::size_t>(c.size(), k); ++j) truth.insert(c[j].second);
+        for (std::int64_t j = 0; j < k; ++j) {
+          const idx_t id = ex.ids[q * k + j];
+          if (id == kInvalidId) continue;
+          ++total;
+          same += truth.count(id);
+        }
+      }
+      WI_CHECK(total == 0 || double(same) >= 0.99 * double(total));
+    }
+    // Deleted rows never appear; set_tags rejects unknown ids.
+    std::vector<idx_t> del(D.ids.begin(), D.ids.begin() + 2000);
+    ix->remove_ids(IdView{del.data(), del.size()});
+    const auto after = run(10, 8, 1e-2, true);
+    const std::set<idx_t> dels(del.begin(), del.end());
+    for (idx_t id : after.ids) WI_CHECK(dels.count(id) == 0);
+    const idx_t bad = 999999999;
+    const std::int64_t bp[2] = {0, 1};
+    const std::int32_t bt = 1;
+    WI_CHECK_THROWS_AS(ix->set_tags(IdView{&bad, 1}, bp, &bt), InvalidArgument);
   }
 }
 

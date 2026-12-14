@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "warpindex/config.hpp"
@@ -81,6 +82,14 @@ inline void validate_ivf_params(const SearchParams& p) {
     throw InvalidArgument("adaptive_ratio must be a finite value >= 0");
   }
   if (p.rerank < 0) throw InvalidArgument("rerank must be >= 0");
+  if ((p.query_tags == nullptr) != (p.query_tag_stride == 0) || p.query_tag_stride < 0 ||
+      p.query_tag_stride > kMaxQueryTags) {
+    throw InvalidArgument("query_tags needs 1 <= query_tag_stride <= " + std::to_string(kMaxQueryTags) +
+                          " (and stride 0 without tags)");
+  }
+  if (!(p.tag_exact_fraction >= 0.0) || !std::isfinite(p.tag_exact_fraction)) {
+    throw InvalidArgument("tag_exact_fraction must be a finite value >= 0");
+  }
 }
 
 }  // namespace warpindex::detail

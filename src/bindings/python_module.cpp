@@ -16,6 +16,7 @@
 #include <pybind11/stl.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -199,9 +200,19 @@ PYBIND11_MODULE(_warpindex, m) {
       .def(
           "search",
           [](const Index& self, const FloatArray& queries, std::int64_t k, bool collect_timings,
-             std::int64_t nprobe, std::uint64_t label_mask, double adaptive_ratio, std::int64_t rerank) {
+             std::int64_t nprobe, std::uint64_t label_mask, double adaptive_ratio, std::int64_t rerank,
+             const std::optional<LabelArray>& query_tags, double tag_exact_fraction, bool tag_aware_probing) {
             const MatrixView q = as_matrix(queries, "queries");
             SearchParams p;
+            if (query_tags) {  // nq x T int32, -1 = unused slot
+              if (query_tags->ndim() != 2 || static_cast<std::size_t>(query_tags->shape(0)) != q.rows) {
+                throw InvalidArgument("query_tags must be a (nq, T) int32 array");
+              }
+              p.query_tags = query_tags->data();
+              p.query_tag_stride = query_tags->shape(1);
+            }
+            p.tag_exact_fraction = tag_exact_fraction;
+            p.tag_aware_probing = tag_aware_probing;
             p.k = k;
             p.collect_timings = collect_timings;
             p.nprobe = nprobe;
@@ -225,7 +236,24 @@ PYBIND11_MODULE(_warpindex, m) {
                                   timings);
           },
           py::arg("queries"), py::arg("k"), py::arg("collect_timings") = false, py::arg("nprobe") = 0,
-          py::arg("label_mask") = kAllLabels, py::arg("adaptive_ratio") = 0.0, py::arg("rerank") = 0)
+          py::arg("label_mask") = kAllLabels, py::arg("adaptive_ratio") = 0.0, py::arg("rerank") = 0,
+          py::arg("query_tags") = std::nullopt, py::arg("tag_exact_fraction") = 1e-3,
+          py::arg("tag_aware_probing") = true)
+      .def(
+          "set_tags",
+          [](Index& self, const IdArray& ids,
+             const py::array_t<std::int64_t, py::array::c_style | py::array::forcecast>& indptr,
+             const LabelArray& tags) {
+            if (indptr.ndim() != 1 || indptr.shape(0) != ids.shape(0) + 1 || tags.ndim() != 1) {
+              throw InvalidArgument("set_tags: indptr must have len(ids) + 1 entries and tags must be 1-D");
+            }
+            const std::int64_t* ip = indptr.data();
+            if (ip[ids.shape(0)] > tags.shape(0) || ip[0] < 0)
+              throw InvalidArgument("set_tags: indptr out of range");
+            py::gil_scoped_release nogil;
+            self.set_tags(as_ids(ids), ip, tags.data());
+          },
+          py::arg("ids"), py::arg("indptr"), py::arg("tags"))
       .def(
           "set_labels",
           [](Index& self, const IdArray& ids, const LabelArray& labels) {
