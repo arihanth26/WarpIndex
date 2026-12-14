@@ -46,6 +46,10 @@ std::string_view distance_kernel_name(DistanceKernel k) noexcept {
       return "naive";
     case DistanceKernel::kTiled:
       return "tiled";
+    case DistanceKernel::kGemm:
+      return "gemm";
+    case DistanceKernel::kGemmTf32:
+      return "gemm_tf32";
   }
   return "unknown";
 }
@@ -54,7 +58,10 @@ DistanceKernel parse_distance_kernel(std::string_view name) {
   const std::string n = to_lower(name);
   if (n == "naive") return DistanceKernel::kNaive;
   if (n == "tiled") return DistanceKernel::kTiled;
-  throw InvalidArgument("unknown distance kernel '" + std::string(name) + "' (expected 'naive' or 'tiled')");
+  if (n == "gemm") return DistanceKernel::kGemm;
+  if (n == "gemm_tf32") return DistanceKernel::kGemmTf32;
+  throw InvalidArgument("unknown distance kernel '" + std::string(name) +
+                        "' (expected 'naive', 'tiled', 'gemm' or 'gemm_tf32')");
 }
 
 std::string_view topk_algorithm_name(TopKAlgorithm a) noexcept {

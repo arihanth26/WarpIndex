@@ -123,3 +123,14 @@ bash ~/scratch/WarpIndex/scripts/pace/submit_campaign2.sh [--with-gist]
 # ... when squeue is empty:
 bash ~/scratch/WarpIndex-c2/scripts/pace/campaign_summary.sh --campaign2
 ```
+
+## Campaign 5 (Phase 11: GEMM scoring, in-scan IVF top-k vs FAISS GPU)
+
+```bash
+cd ~/scratch/WarpIndex && git pull -q && bash scripts/pace/submit_campaign5.sh   # --dry-run, --with-h100
+```
+
+A100 correctness first; the FAISS comparison and the Nsight Systems profiles
+depend on it. Uses its own checkout (`~/scratch/WarpIndex-c5`). Collect with
+`bash ~/scratch/WarpIndex-c5/scripts/pace/collect_results.sh` (profiler
+reports are skipped; their CSV kernel summaries are kept).

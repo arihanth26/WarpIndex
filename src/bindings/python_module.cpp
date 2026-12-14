@@ -91,7 +91,8 @@ std::unique_ptr<IvfIndex> make_ivf(std::size_t dimension, const std::string& met
                                    const std::string& device, std::size_t nlist, std::size_t nprobe,
                                    int kmeans_iters, std::uint64_t seed, std::size_t max_train_points,
                                    std::size_t max_workspace_bytes, bool fp16_storage,
-                                   std::size_t gpu_cache_bytes, const std::string& cache_policy) {
+                                   std::size_t gpu_cache_bytes, const std::string& cache_policy,
+                                   const std::string& topk) {
   IvfConfig v;
   v.nlist = nlist;
   v.nprobe = nprobe;
@@ -101,7 +102,9 @@ std::unique_ptr<IvfIndex> make_ivf(std::size_t dimension, const std::string& met
   v.fp16_storage = fp16_storage;
   v.gpu_cache_bytes = gpu_cache_bytes;
   v.cache_policy = cache_policy;
-  return make_ivf_flat_index(base_config(dimension, metric, device, max_workspace_bytes), v);
+  IndexConfig c = base_config(dimension, metric, device, max_workspace_bytes);
+  c.topk_algorithm = parse_topk_algorithm(topk);
+  return make_ivf_flat_index(c, v);
 }
 
 std::unique_ptr<IvfPqIndex> make_pq(std::size_t dimension, const std::string& metric,
@@ -270,7 +273,7 @@ PYBIND11_MODULE(_warpindex, m) {
            py::arg("nlist") = 1024, py::arg("nprobe") = 16, py::arg("kmeans_iters") = 20,
            py::arg("seed") = 1234, py::arg("max_train_points") = std::size_t{256} * 1024,
            py::arg("max_workspace_bytes") = std::size_t{512} << 20, py::arg("fp16_storage") = false,
-           py::arg("gpu_cache_bytes") = 0, py::arg("cache_policy") = "lru")
+           py::arg("gpu_cache_bytes") = 0, py::arg("cache_policy") = "lru", py::arg("topk") = "auto")
       .def("train", &add_train, py::arg("vectors"))
       .def(
           "warm_cache",

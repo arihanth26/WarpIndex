@@ -2,8 +2,11 @@
 """Phases 1/2/9: recall vs QPS of exact and approximate GPU indexes.
 
 Methods (each built once per run, then swept over nprobe / rerank):
-  warpindex-flat            exact reference (recall 1.0)
-  warpindex-ivf-flat        IVF-Flat, FP32 lists
+  warpindex-flat            exact reference (recall 1.0), tiled kernel
+  warpindex-flat-gemm       exact, cuBLAS GEMM scoring (CUDA only)
+  warpindex-flat-gemm-tf32  exact, GEMM on TF32 tensor cores (CUDA only)
+  warpindex-ivf-flat        IVF-Flat, FP32 lists (in-scan top-k for k <= 64)
+  warpindex-ivf-flat-twopass IVF-Flat, write every candidate then select (pre-campaign-5 path)
   warpindex-ivf-flat-fp16   IVF-Flat, FP16 lists (CUDA only)
   warpindex-ivf-pq-m<M>     IVF-PQ (keep_raw), rerank in {0, R}
   faiss-flat / faiss-ivf-flat / faiss-ivf-pq-m<M>   same settings, if installed
@@ -52,7 +55,8 @@ def main(argv=None):
     truth = wl.truth(a.k)
     gpu = a.device.startswith("cuda")
     base = dict(dataset=wl.name, n=n, d=d, metric=wl.metric, k=a.k, batch=a.batch, device=a.device, nlist=nlist)
-    want = set(a.methods.split(",")) if a.methods != "all" else None
+    # ',' or '+' separated ('+' survives sbatch --export, which splits on commas)
+    want = set(a.methods.replace("+", ",").split(",")) if a.methods != "all" else None
 
     def enabled(name):
         return want is None or any(name.startswith(w) for w in want)
@@ -63,27 +67,32 @@ def main(argv=None):
         out.update(extra)
         return out
 
-    # ---------------- WarpIndex exact
-    if enabled("warpindex-flat"):
-        def flat():
-            idx = warpindex.FlatIndex(d, wl.metric, a.device)
+    # ---------------- WarpIndex exact (tiled kernel, cuBLAS GEMM, GEMM on TF32 tensor cores)
+    for kern in ("tiled", "gemm", "gemm_tf32"):
+        name = "warpindex-flat" + ("" if kern == "tiled" else "-" + kern.replace("_", "-"))
+        if not enabled(name) or (kern != "tiled" and not gpu):
+            continue
+
+        def flat(kern=kern):
+            idx = warpindex.FlatIndex(d, wl.metric, a.device, distance_kernel=kern)
             t = time.perf_counter()
             idx.add(wl.base)
             build = time.perf_counter() - t
             return measure(lambda q: idx.search(q, a.k), build_s=build, device_bytes=idx.stats()["device_bytes"])
-        rec.run(dict(base, method="warpindex-flat", params="exact"), flat)
+        rec.run(dict(base, method=name, params="exact"), flat)
 
-    # ---------------- WarpIndex IVF-Flat (fp32, fp16)
-    for fp16 in (False, True):
-        name = "warpindex-ivf-flat" + ("-fp16" if fp16 else "")
-        if not enabled(name):
+    # ---------------- WarpIndex IVF-Flat (fp32, fp16; fp32 also with the two-pass scan)
+    for fp16, twopass in ((False, False), (True, False), (False, True)):
+        name = "warpindex-ivf-flat" + ("-fp16" if fp16 else "") + ("-twopass" if twopass else "")
+        if not enabled(name) or (twopass and not gpu):
             continue
         if fp16 and not gpu:
             rec.run(dict(base, method=name), lambda: (_ for _ in ()).throw(Skip("FP16 storage is CUDA only")))
             continue
         try:
             t = time.perf_counter()
-            idx = warpindex.IVFFlatIndex(d, wl.metric, a.device, nlist=nlist, fp16_storage=fp16)
+            idx = warpindex.IVFFlatIndex(d, wl.metric, a.device, nlist=nlist, fp16_storage=fp16,
+                                         topk="bitonic" if twopass else "auto")
             idx.train(wl.base)
             idx.add(wl.base)
             build = time.perf_counter() - t

@@ -189,6 +189,132 @@ struct Pinned {
   Pinned& operator=(const Pinned&) = delete;
 };
 
+// ---- In-scan selection (k <= 64): one block per (query, probe) keeps its best
+// kslot candidates in shared memory and writes only those, instead of one slot
+// per list row. Rows are scored in rounds of up to kSelBuf - kslot; after each
+// round the buffer is bitonic-sorted (better first, ties -> smaller rank) and
+// the first kslot entries are kept.
+constexpr int kSelBuf = 1024;
+constexpr int kSelMaxK = 64;
+
+template <bool Higher>
+__device__ __forceinline__ bool sel_before(float a, std::int32_t ra, float b, std::int32_t rb) {
+  if (a != b) return Higher ? a > b : a < b;
+  return ra < rb;
+}
+
+template <bool Higher>
+__device__ void sel_sort(float* sk, std::int32_t* sr, int n) {  // n: power of two <= kSelBuf
+  for (int size = 2; size <= n; size <<= 1) {
+    for (int stride = size >> 1; stride > 0; stride >>= 1) {
+      for (int t = threadIdx.x; t < n / 2; t += blockDim.x) {
+        const int i = 2 * stride * (t / stride) + (t % stride), j = i + stride;
+        const bool forward = (i & size) == 0;
+        const bool sw = forward ? sel_before<Higher>(sk[j], sr[j], sk[i], sr[i])
+                                : sel_before<Higher>(sk[i], sr[i], sk[j], sr[j]);
+        if (sw) {
+          const float tk = sk[i];
+          sk[i] = sk[j];
+          sk[j] = tk;
+          const std::int32_t tr = sr[i];
+          sr[i] = sr[j];
+          sr[j] = tr;
+        }
+      }
+      __syncthreads();
+    }
+  }
+}
+
+template <Metric M, typename T>
+__global__ void __launch_bounds__(kScanThreads)
+    ivf_scan_select_kernel(const std::int32_t* __restrict__ page_start,
+                           const std::int32_t* __restrict__ page_table, const T* __restrict__ vecs,
+                           const float* __restrict__ norms, const std::int64_t* __restrict__ list_beg,
+                           const std::int32_t* __restrict__ list_len,
+                           const std::int32_t* __restrict__ list_ranks, const float* __restrict__ queries,
+                           const float* __restrict__ qnorms, const std::int32_t* __restrict__ probes,
+                           std::int64_t nprobe, std::int64_t d, int kslot,
+                           const std::int32_t* __restrict__ labels, std::uint64_t mask,
+                           const std::int32_t* __restrict__ counts, float* __restrict__ out_k,
+                           std::int32_t* __restrict__ out_r) {
+  constexpr bool kHigher = M != Metric::kL2;
+  const float sentinel = kHigher ? -INFINITY : INFINITY;
+  __shared__ float sk[kSelBuf];
+  __shared__ std::int32_t sr[kSelBuf];
+  const std::int64_t q = blockIdx.y, p = blockIdx.x;
+  const std::int64_t base = (q * nprobe + p) * kslot;
+  for (int i = threadIdx.x; i < kSelBuf; i += blockDim.x) {
+    sk[i] = sentinel;
+    sr[i] = kScanNoRank;
+  }
+  __syncthreads();
+  if (!(counts != nullptr && p >= counts[q])) {
+    const std::int32_t list = probes[q * nprobe + p];
+    const std::int64_t beg = list_beg[list], len = list_len[list];
+    const float* qv = queries + q * d;
+    const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
+    const std::int64_t round = kSelBuf - kslot;
+    for (std::int64_t r0 = 0; r0 < len; r0 += round) {
+      const std::int64_t cnt = len - r0 < round ? len - r0 : round;
+      for (std::int64_t t = warp; t < cnt; t += kScanWarps) {
+        const std::int64_t i = r0 + t;
+        const std::int64_t row =
+            page_table != nullptr
+                ? static_cast<std::int64_t>(page_table[page_start[list] + i / kPageRows]) * kPageRows +
+                      i % kPageRows
+                : beg + i;
+        const T* v = vecs + row * d;
+        float acc = 0.0f;
+        for (std::int64_t j = lane; j < d; j += 32) {
+          const float x = load_elem(v, j);
+          if (M == Metric::kL2) {
+            const float diff = qv[j] - x;
+            acc = fmaf(diff, diff, acc);
+          } else {
+            acc = fmaf(qv[j], x, acc);
+          }
+        }
+#pragma unroll
+        for (int off = 16; off > 0; off >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, off);
+        if (lane == 0) {
+          bool keep = true;
+          if (labels != nullptr) {
+            const std::int32_t l = labels[row];
+            keep = l >= 0 && ((mask >> l) & 1u) != 0;
+          }
+          float sc = sentinel;
+          std::int32_t rk = kScanNoRank;
+          if (keep) {
+            sc = acc;
+            if (M == Metric::kCosine) {
+              const float denom = qnorms[q] * norms[row];
+              sc = denom == 0.0f ? 0.0f : sc / denom;
+            }
+            sc = sc == 0.0f ? 0.0f : sc;
+            rk = list_ranks[row];
+          }
+          sk[kslot + t] = sc;
+          sr[kslot + t] = rk;
+        }
+      }
+      __syncthreads();
+      int n = 1;
+      while (n < kslot + cnt) n <<= 1;
+      sel_sort<kHigher>(sk, sr, n);
+      for (int i = kslot + threadIdx.x; i < n; i += blockDim.x) {  // clear for the next round
+        sk[i] = sentinel;
+        sr[i] = kScanNoRank;
+      }
+      __syncthreads();
+    }
+  }
+  for (int i = threadIdx.x; i < kslot; i += blockDim.x) {
+    out_k[base + i] = sk[i];
+    out_r[base + i] = sr[i];
+  }
+}
+
 }  // namespace
 
 // labels[i] = nearest centroid (ties -> smaller index), computed on the GPU in batches.
@@ -752,7 +878,16 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
 
   DeviceGuard guard(im.dev);
   cudaStream_t s = im.stream.get();
-  const std::int64_t seg = static_cast<std::int64_t>(nprobe) * im.max_list;
+  // In-scan selection writes kslot candidates per probed list instead of one
+  // per list row (topk "fused" forces it, "bitonic" forces the old path).
+  const bool in_scan = k <= static_cast<std::size_t>(kSelMaxK) &&
+                       im.config.topk_algorithm != TopKAlgorithm::kBitonic &&
+                       im.config.topk_algorithm != TopKAlgorithm::kSort;
+  if (im.config.topk_algorithm == TopKAlgorithm::kFused && !in_scan) {
+    throw NotSupported("GPU IVF in-scan selection (topk=fused) needs k <= 64");
+  }
+  const int kslot = static_cast<int>(bitonic_kp(static_cast<std::int64_t>(k)));
+  const std::int64_t seg = static_cast<std::int64_t>(nprobe) * (in_scan ? kslot : im.max_list);
   const std::size_t cand = static_cast<std::size_t>(bitonic_candidates(seg, static_cast<std::int64_t>(k)));
   const std::size_t per_query =
       8 * static_cast<std::size_t>(seg) + 8 * cand + 4 * d + 8 + 4 * nprobe + 12 * k;
@@ -850,9 +985,15 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
     const std::int32_t* ptab = im.cached() ? im.d_page_table.data() : nullptr;
     auto launch_scan = [&](auto metric_tag, const auto* vec_ptr) {
       constexpr Metric MM = decltype(metric_tag)::value;
-      ivf_scan_kernel<MM><<<grid, kScanThreads, 0, s>>>(
-          pst, ptab, vec_ptr, bn, im.list_beg.data(), im.list_len.data(), ranks, d_q.data(), qn,
-          d_probes.data(), np, dd, im.max_list, lbl, params.label_mask, cnt, d_ka.data(), d_ra.data());
+      if (in_scan) {
+        ivf_scan_select_kernel<MM><<<grid, kScanThreads, 0, s>>>(
+            pst, ptab, vec_ptr, bn, im.list_beg.data(), im.list_len.data(), ranks, d_q.data(), qn,
+            d_probes.data(), np, dd, kslot, lbl, params.label_mask, cnt, d_ka.data(), d_ra.data());
+      } else {
+        ivf_scan_kernel<MM><<<grid, kScanThreads, 0, s>>>(
+            pst, ptab, vec_ptr, bn, im.list_beg.data(), im.list_len.data(), ranks, d_q.data(), qn,
+            d_probes.data(), np, dd, im.max_list, lbl, params.label_mask, cnt, d_ka.data(), d_ra.data());
+      }
     };
     auto by_storage = [&](auto metric_tag) {
       if (im.cached()) {

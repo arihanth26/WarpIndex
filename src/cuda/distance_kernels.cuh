@@ -58,6 +58,15 @@ void launch_row_norms(const float* x, std::int64_t rows, std::int64_t d, float* 
 /// Produces bit-identical scores to the naive kernels (same FMA sequence).
 void launch_flat_scores_tiled(Metric metric, const FlatScoreArgs& args, cudaStream_t stream);
 
+/// GEMM epilogue (Phase 11): dot holds q.x in insertion (row) order, nq x n.
+/// Writes rank-order scores to `out`: L2 = max(|q|^2 + |x|^2 - 2 q.x, 0),
+/// inner product = q.x, cosine = q.x / (|q| |x|) (0 for a zero norm).
+/// rank_to_row == nullptr means rank == row; then `out` may equal `dot`.
+/// qnorms / xnorms are Euclidean norms (needed for L2 and cosine).
+void launch_gemm_epilogue(Metric metric, const float* dot, float* out, const std::int32_t* rank_to_row,
+                          const float* qnorms, const float* xnorms, std::int64_t nq, std::int64_t n,
+                          cudaStream_t stream);
+
 /// Dispatches to the squared-L2 / inner-product / cosine kernel.
 /// Requires nq <= 65535 (grid.y limit); callers tile larger batches.
 void launch_flat_scores(Metric metric, const FlatScoreArgs& args, const DistanceLaunchConfig& cfg,

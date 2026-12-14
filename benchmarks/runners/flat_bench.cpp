@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
         "usage: %s [--n N] [--d D] [--nq NQ] [--batch B] [--k K] [--metric l2|inner_product|cosine]\n"
         "          [--device cpu|cuda:N|cuda:0,cuda:1,...] [--warmup W] [--reps R] [--seed S] "
         "[--workspace-mb MB]\n"
-        "          [--kernel tiled|naive] [--topk auto|sort]\n",
+        "          [--kernel tiled|naive|gemm|gemm_tf32] [--topk auto|sort|bitonic|fused]\n",
         argv[0]);
     return 2;
   }

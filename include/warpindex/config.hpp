@@ -41,11 +41,16 @@ struct Device {
 /// | kTiled   | shared-memory tiles of 32 queries x 64 vectors x 32 dims;      | Phase 1 |
 /// |          | coalesced loads, each vector tile reused by 32 queries         |        |
 ///
-/// Both accumulate each score sequentially over dimensions with the same FMA
-/// sequence, so they produce bit-identical scores.
-enum class DistanceKernel : std::uint8_t { kNaive = 0, kTiled = 1 };
+/// | kGemm    | cuBLAS SGEMM for the dot products + a norm epilogue        | Phase 11 |
+/// | kGemmTf32| the same with TF32 tensor cores (Ampere and newer)          | Phase 11 |
+///
+/// kNaive and kTiled accumulate each score sequentially over dimensions with
+/// the same FMA sequence, so they produce bit-identical scores. The GEMM
+/// kernels sum in a different order (L2 as |q|^2 + |x|^2 - 2 q.x), so scores
+/// differ by rounding (TF32: about 1e-3 relative) and near-ties may reorder.
+enum class DistanceKernel : std::uint8_t { kNaive = 0, kTiled = 1, kGemm = 2, kGemmTf32 = 3 };
 
-/// "naive" or "tiled".
+/// "naive", "tiled", "gemm" or "gemm_tf32".
 std::string_view distance_kernel_name(DistanceKernel k) noexcept;
 /// Parses "naive" / "tiled". Throws InvalidArgument.
 DistanceKernel parse_distance_kernel(std::string_view name);

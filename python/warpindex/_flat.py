@@ -182,7 +182,10 @@ class FlatIndex(_IndexBase):
         devices, exact merge) or ``"replicate"`` (full copy per device, query
         batches split across them).
     max_workspace_bytes, cuda_block_size, distance_kernel, topk:
-        CUDA tuning (see the README); results are identical for every choice.
+        CUDA tuning (see the README). ``distance_kernel`` "naive" and "tiled"
+        give identical results; "gemm" (cuBLAS) and "gemm_tf32" (tensor
+        cores) round differently, so scores differ slightly and near-ties may
+        reorder (TF32: about 1e-3 relative).
 
     Examples
     --------

@@ -63,3 +63,16 @@ On PACE everything is submitted by `scripts/pace/submit_campaign2.sh` (see scrip
 | Multi-GPU merge cost | sharded searches report the host merge time (`timings["merge_ms"]`), to decide whether a GPU-side merge is worth building | `c4-scale`: pending (queued) |
 | GIST1M | 960-d evaluation of exact, IVF-Flat, FP16 and IVF-PQ (m = 64) | `c4-gist`: done |
 | FAISS GPU | WarpIndex vs FAISS GPU on A100 (pip FAISS has no sm_90 kernels) | `c4-faiss-a100`: done; FAISS GPU is 5-8x faster at equal recall (reported) |
+
+## Phase 11: closing the gap to FAISS GPU (awaiting campaign 5)
+
+Campaign 4 measured FAISS GPU 5-8x faster than WarpIndex at equal recall on an
+A100. Two kernel changes target the two largest gaps; the previous paths stay
+selectable so campaign 5 measures old and new side by side.
+
+| Change | Option | Validation | Measurement |
+|---|---|---|---|
+| IVF-Flat scan keeps the best k per (query, list) in shared memory and writes only k candidates (k <= 64) | `IVFFlatIndex(topk="auto")` (new default; `"fused"` forces it, `"bitonic"` = previous two-pass scan) | `test_cuda_phases`: identical ids and scores to the two-pass scan (metrics, FP16, filters, k up to 64), list cache == resident | `c5-faiss-a100` (`warpindex-ivf-flat` vs `-twopass` vs `faiss-ivf-flat`), `c5-profile-a100` |
+| Exact search scored with cuBLAS SGEMM plus a norm epilogue; optional TF32 tensor cores | `FlatIndex(distance_kernel="gemm" \| "gemm_tf32")` (default stays `"tiled"`) | `test_cuda_phases`: vs CPU with relative tolerance (1e-4 FP32, 2e-2 TF32), permuted ids, filters, add after search | `c5-faiss-a100` (`warpindex-flat-gemm[-tf32]` vs `faiss-flat`), `c5-profile-a100` |
+
+Submit with `bash scripts/pace/submit_campaign5.sh` (A100; `--with-h100` adds an H100 check and run).

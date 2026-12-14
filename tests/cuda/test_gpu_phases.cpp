@@ -3,10 +3,13 @@
 // GPU checks for Phases 1-8 features against the CPU references:
 //   filters/deletes (flat, IVF-Flat, IVF-PQ, streaming), adaptive probing,
 //   FP16 IVF storage, IVF-PQ recall, streaming == resident (RAM and file
-//   tiers), replication, persistence onto the GPU, bandwidth probe.
+//   tiers), replication, persistence onto the GPU, bandwidth probe, GEMM
+//   scoring and in-scan IVF selection (Phase 11).
 // Skipped (exit 77) without a GPU.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "test_framework.hpp"
@@ -48,6 +51,26 @@ void expect_close(const SearchResult& gpu, const SearchResult& cpu, Metric m, st
     same += gpu.ids[i] == cpu.ids[i];
   }
   WI_CHECK(same * 100 >= cpu.ids.size() * 99);
+}
+// GEMM scores are rounded differently from the CPU's sequential sum: compare
+// with a relative tolerance and require that most IDs agree.
+void expect_close_rel(const SearchResult& gpu, const SearchResult& cpu, double rel, double min_same,
+                      const char* what) {
+  WI_CHECK_EQ(gpu.ids.size(), cpu.ids.size());
+  std::size_t same = 0, real = 0;
+  for (std::size_t i = 0; i < cpu.ids.size(); ++i) {
+    if (cpu.ids[i] == kInvalidId || gpu.ids[i] == kInvalidId) {
+      if (cpu.ids[i] != gpu.ids[i]) WI_FAIL(what << ": padding differs at slot " << i);
+      continue;
+    }
+    ++real;
+    const double c = cpu.scores[i], g = gpu.scores[i];
+    if (std::fabs(g - c) > rel * std::max(1.0, std::fabs(c))) {
+      WI_FAIL(what << ": slot " << i << " gpu " << g << " cpu " << c);
+    }
+    same += gpu.ids[i] == cpu.ids[i];
+  }
+  WI_CHECK(real == 0 || double(same) >= min_same * double(real));
 }
 struct Data {
   std::size_t n = 20000, d = 48;
@@ -327,6 +350,102 @@ WI_TEST(gpu_rerank_matches_host_rerank) {
     WI_CHECK_EQ(a.k, std::size_t{10});
     WI_CHECK(g->stats().device_bytes >= n * d * 4);  // raw vectors on the GPU
   }
+}
+
+WI_TEST(gpu_gemm_flat_matches_cpu) {
+  require_gpu();
+  Data D;
+  // Descending IDs make rank order differ from insertion order (permuted epilogue).
+  std::vector<idx_t> rev(D.n);
+  for (std::size_t i = 0; i < D.n; ++i) rev[i] = static_cast<idx_t>(D.n - i);
+  for (Metric m : {Metric::kL2, Metric::kInnerProduct, Metric::kCosine}) {
+    for (const char* kern : {"gemm", "gemm_tf32"}) {
+      const bool tf32 = std::string(kern) == "gemm_tf32";
+      const double rel = tf32 ? 2e-2 : 1e-4, min_same = tf32 ? 0.85 : 0.98;
+      for (int permuted = 0; permuted < 2; ++permuted) {
+        auto cpu = make_flat_index(cfg(D.d, m, Device::cpu()));
+        IndexConfig c = cfg(D.d, m, Device::cuda(0));
+        c.distance_kernel = parse_distance_kernel(kern);
+        auto gpu = make_flat_index(c);
+        if (permuted) {
+          cpu->add_with_ids(wi::view(D.x, D.d), IdView{rev.data(), D.n});
+          gpu->add_with_ids(wi::view(D.x, D.d), IdView{rev.data(), D.n});
+        } else {
+          D.fill(*cpu);
+          D.fill(*gpu);
+        }
+        for (std::uint64_t mask : {kAllLabels, std::uint64_t{0b10101}}) {
+          for (std::int64_t k : {1, 10, 100}) {
+            expect_close_rel(gpu->search(wi::view(D.q, D.d), wi::sp(k, 0, mask)),
+                             cpu->search(wi::view(D.q, D.d), wi::sp(k, 0, mask)), rel, min_same, kern);
+          }
+        }
+        // Adding more rows after a search must refresh the cached norms.
+        const std::size_t nq = D.q.size() / D.d;
+        std::vector<idx_t> more(nq);
+        for (std::size_t i = 0; i < nq; ++i) more[i] = static_cast<idx_t>(10'000'000 + i);
+        cpu->add_with_ids(wi::view(D.q, D.d), IdView{more.data(), nq});
+        gpu->add_with_ids(wi::view(D.q, D.d), IdView{more.data(), nq});
+        expect_close_rel(gpu->search(wi::view(D.q, D.d), wi::sp(10, 0)),
+                         cpu->search(wi::view(D.q, D.d), wi::sp(10, 0)), rel, min_same, "gemm after add");
+      }
+    }
+  }
+}
+
+WI_TEST(gpu_ivf_inscan_select_equals_two_pass) {
+  require_gpu();
+  Data D;
+  for (Metric m : {Metric::kL2, Metric::kInnerProduct, Metric::kCosine}) {
+    for (int fp16 = 0; fp16 < 2; ++fp16) {
+      IvfConfig v;
+      v.nlist = 32;
+      v.nprobe = 8;
+      v.kmeans_iters = 5;
+      v.fp16_storage = fp16 != 0;
+      IndexConfig cf = cfg(D.d, m, Device::cuda(0)), cb = cf;
+      cf.topk_algorithm = TopKAlgorithm::kFused;    // in-scan selection
+      cb.topk_algorithm = TopKAlgorithm::kBitonic;  // write every candidate, select after
+      auto a = make_ivf_flat_index(cf, v), b = make_ivf_flat_index(cb, v);
+      a->train(wi::view(D.x, D.d));
+      b->set_centroids(a->centroids());
+      D.fill(*a);
+      D.fill(*b);
+      for (std::uint64_t mask : {kAllLabels, std::uint64_t{0b10}}) {
+        for (std::int64_t k : {1, 10, 33, 64}) {
+          for (std::int64_t np : {1, 8, 32}) {
+            const auto ra = a->search(wi::view(D.q, D.d), wi::sp(k, np, mask));
+            const auto rb = b->search(wi::view(D.q, D.d), wi::sp(k, np, mask));
+            WI_CHECK(ra.ids == rb.ids);
+            WI_CHECK(ra.scores == rb.scores);
+          }
+        }
+      }
+      bool threw = false;
+      try {
+        a->search(wi::view(D.q, D.d), wi::sp(100, 8));
+      } catch (const NotSupported&) {
+        threw = true;
+      }
+      WI_CHECK(threw);  // in-scan selection is limited to k <= 64
+    }
+  }
+  // GPU list cache + in-scan selection (auto) == resident index.
+  IvfConfig v;
+  v.nlist = 32;
+  v.nprobe = 8;
+  v.kmeans_iters = 5;
+  auto res = make_ivf_flat_index(cfg(D.d, Metric::kL2, Device::cuda(0)), v);
+  res->train(wi::view(D.x, D.d));
+  res->add_with_ids(wi::view(D.x, D.d), IdView{D.ids.data(), D.n});
+  IvfConfig cv = v;
+  cv.gpu_cache_bytes = D.n * D.d * sizeof(float) / 2;
+  auto cached = make_ivf_flat_index(cfg(D.d, Metric::kL2, Device::cuda(0)), cv);
+  cached->set_centroids(res->centroids());
+  cached->add_with_ids(wi::view(D.x, D.d), IdView{D.ids.data(), D.n});
+  const auto r1 = res->search(wi::view(D.q, D.d), wi::sp(10, 8));
+  const auto r2 = cached->search(wi::view(D.q, D.d), wi::sp(10, 8));
+  WI_CHECK(r1.ids == r2.ids);
 }
 
 int main(int argc, char** argv) {

@@ -103,6 +103,28 @@ __global__ void cosine_scores_kernel(FlatScoreArgs a) {
   a.out[q * a.n + r] = denom == 0.0f ? 0.0f : normalize_zero(dot / denom);
 }
 
+template <Metric M>
+__global__ void gemm_epilogue_kernel(const float* dot, float* out,  // may alias (in place)
+                                     const std::int32_t* __restrict__ rank_to_row,
+                                     const float* __restrict__ qnorms, const float* __restrict__ xnorms,
+                                     std::int64_t n) {
+  const std::int64_t r = static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  const std::int64_t q = blockIdx.y;
+  if (r >= n) return;  // bounds check
+  const std::int64_t row = rank_to_row != nullptr ? rank_to_row[r] : r;
+  const float v = dot[q * n + row];
+  float s = v;
+  if (M == Metric::kL2) {
+    const float qn = qnorms[q], xn = xnorms[row];
+    s = fmaf(qn, qn, fmaf(xn, xn, -2.0f * v));
+    s = s < 0.0f ? 0.0f : s;  // rounding can make a tiny distance negative
+  } else if (M == Metric::kCosine) {
+    const float denom = qnorms[q] * xnorms[row];
+    s = denom == 0.0f ? 0.0f : v / denom;
+  }
+  out[q * n + r] = normalize_zero(s);
+}
+
 void validate_launch(const DistanceLaunchConfig& cfg) {
   if (cfg.block_size <= 0 || cfg.block_size > 1024 || cfg.block_size % 32 != 0) {
     throw InvalidArgument("CUDA block size must be a positive multiple of 32 and <= 1024 (got " +
@@ -328,6 +350,31 @@ void launch_mask_scores(Metric metric, float* scores, const std::int32_t* rank_l
       static_cast<unsigned>(std::min<std::int64_t>((total + threads - 1) / threads, 65535 * 8));
   mask_scores_kernel<<<blocks, threads, 0, stream>>>(scores, rank_labels, mask, total, n,
                                                      worst_score(metric));
+  WARPINDEX_CUDA_CHECK_LAUNCH();
+}
+
+void launch_gemm_epilogue(Metric metric, const float* dot, float* out, const std::int32_t* rank_to_row,
+                          const float* qnorms, const float* xnorms, std::int64_t nq, std::int64_t n,
+                          cudaStream_t stream) {
+  if (nq <= 0 || n <= 0) return;
+  if (metric != Metric::kInnerProduct && (qnorms == nullptr || xnorms == nullptr)) {
+    throw InvalidArgument("launch_gemm_epilogue: L2 and cosine need query and base norms");
+  }
+  if (nq > 65535) throw InvalidArgument("launch_gemm_epilogue: at most 65535 queries per launch");
+  const dim3 grid(static_cast<unsigned>((n + 255) / 256), static_cast<unsigned>(nq), 1);
+  switch (metric) {
+    case Metric::kL2:
+      gemm_epilogue_kernel<Metric::kL2><<<grid, 256, 0, stream>>>(dot, out, rank_to_row, qnorms, xnorms, n);
+      break;
+    case Metric::kInnerProduct:
+      gemm_epilogue_kernel<Metric::kInnerProduct>
+          <<<grid, 256, 0, stream>>>(dot, out, rank_to_row, qnorms, xnorms, n);
+      break;
+    case Metric::kCosine:
+      gemm_epilogue_kernel<Metric::kCosine>
+          <<<grid, 256, 0, stream>>>(dot, out, rank_to_row, qnorms, xnorms, n);
+      break;
+  }
   WARPINDEX_CUDA_CHECK_LAUNCH();
 }
 

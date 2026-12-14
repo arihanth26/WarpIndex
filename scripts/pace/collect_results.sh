@@ -14,6 +14,7 @@
 set -euo pipefail
 C1="${CAMPAIGN_C1:-$HOME/scratch/WarpIndex}"
 C2="${CAMPAIGN_C2:-$HOME/scratch/WarpIndex-c2}"
+C5="${CAMPAIGN_C5:-$HOME/scratch/WarpIndex-c5}"
 STAMP="$(date +%Y-%m-%d)"
 STAGE="$(mktemp -d)/pace-${STAMP}"
 mkdir -p "${STAGE}"
@@ -34,6 +35,7 @@ copy_tree() {  # src_root, dest_name
 }
 copy_tree "${C1}" campaign1
 copy_tree "${C2}" campaign2
+[[ -d "${C5}" ]] && copy_tree "${C5}" campaign5
 if [[ -d "${C2}/docs/paper/generated" ]]; then
   mkdir -p "${STAGE}/paper-generated"
   cp -p "${C2}"/docs/paper/generated/* "${STAGE}/paper-generated/" 2>/dev/null || true
@@ -43,5 +45,5 @@ python3 "${C2}/scripts/pace/campaign_summary.py" "${C2}/results/pace" --campaign
 OUT="$HOME/scratch/warpindex-results-${STAMP}.tar.gz"
 tar -czf "${OUT}" -C "$(dirname "${STAGE}")" "pace-${STAMP}"
 rm -rf "$(dirname "${STAGE}")"
-echo "archive: ${OUT} ($(du -h "${OUT}" | cut -f1))"
+echo "archive: ${OUT} ($(( $(stat -c %s "${OUT}") / 1024 )) KB)"
 echo "skipped files: see SKIPPED.txt inside the archive"

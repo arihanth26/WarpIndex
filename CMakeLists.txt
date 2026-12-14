@@ -124,7 +124,7 @@ set_target_properties(warpindex_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 if(WARPINDEX_ENABLE_CUDA)
   target_compile_definitions(warpindex_core PUBLIC WARPINDEX_WITH_CUDA=1)
-  target_link_libraries(warpindex_core PUBLIC CUDA::cudart)
+  target_link_libraries(warpindex_core PUBLIC CUDA::cudart PRIVATE CUDA::cublas)
   set_target_properties(warpindex_core PROPERTIES CUDA_SEPARABLE_COMPILATION OFF)
   target_compile_options(warpindex_core PRIVATE
     $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr -lineinfo>)

@@ -4,6 +4,7 @@
 //
 // STATUS: correctness-validated on NVIDIA V100 (sm_70) and H100 (sm_90), PACE ICE,
 // 2026-12-12. Performance not yet characterised. See docs/DEVELOPMENT_STATUS.md.
+#include <cublas_v2.h>
 #include <cuda_runtime.h>
 
 #include <algorithm>
@@ -44,6 +45,33 @@ int checked_device_count() {
 
 constexpr std::size_t kAutoFusedMinQueries = 128;
 
+// Owns a cuBLAS handle (created on first GEMM search).
+class BlasHandle {
+ public:
+  BlasHandle() = default;
+  BlasHandle(const BlasHandle&) = delete;
+  BlasHandle& operator=(const BlasHandle&) = delete;
+  ~BlasHandle() {
+    if (h_ != nullptr) cublasDestroy(h_);
+  }
+  cublasHandle_t get() {
+    if (h_ == nullptr && cublasCreate(&h_) != CUBLAS_STATUS_SUCCESS) {
+      h_ = nullptr;
+      throw CudaError("cublasCreate failed");
+    }
+    return h_;
+  }
+
+ private:
+  cublasHandle_t h_ = nullptr;
+};
+
+void check_blas(cublasStatus_t st, const char* what) {
+  if (st != CUBLAS_STATUS_SUCCESS)
+    throw CudaError(std::string(what) + " failed (cuBLAS status " + std::to_string(static_cast<int>(st)) +
+                    ")");
+}
+
 struct GpuFlatIndex::Impl {
   explicit Impl(const IndexConfig& c) : config(c), dev(c.device.ordinal), stream(c.device.ordinal) {
     launch.block_size = c.cuda_block_size;
@@ -67,6 +95,16 @@ struct GpuFlatIndex::Impl {
   DeviceBuffer<std::int32_t> rank_labels;
   bool labels_dirty = true;
   void upload_labels();
+  // Phase 11 GEMM scoring: row norms (insertion order) for L2, rebuilt lazily;
+  // rank_identity means rank == row, so the GEMM can write scores in place.
+  BlasHandle blas;
+  DeviceBuffer<float> gemm_norms;
+  bool gemm_norms_dirty = true;
+  bool rank_identity = false;
+  bool gemm() const noexcept {
+    return config.distance_kernel == DistanceKernel::kGemm ||
+           config.distance_kernel == DistanceKernel::kGemmTf32;
+  }
 
   std::size_t n() const noexcept { return registry.size(); }
   std::size_t d() const noexcept { return config.dimension; }
@@ -156,6 +194,14 @@ void GpuFlatIndex::Impl::add_rows(MatrixView v, const std::vector<idx_t>& new_id
   labels.append(new_ids);
   h_rank_to_row = std::move(order);
   labels_dirty = true;
+  gemm_norms_dirty = true;
+  rank_identity = true;
+  for (std::size_t r = 0; r < h_rank_to_row.size(); ++r) {
+    if (h_rank_to_row[r] != static_cast<std::int32_t>(r)) {
+      rank_identity = false;
+      break;
+    }
+  }
 }
 
 void GpuFlatIndex::Impl::upload_labels() {
@@ -181,7 +227,7 @@ std::size_t GpuFlatIndex::Impl::plan_tile(std::size_t nq, std::size_t k, Path pa
     // Fused path: the same without the score row.
     const std::size_t cand = static_cast<std::size_t>(
         bitonic_candidates(static_cast<std::int64_t>(nn), static_cast<std::int64_t>(k)));
-    const std::size_t score_row = path == Path::kFused ? 0 : 4 * nn;
+    const std::size_t score_row = path == Path::kFused ? 0 : (gemm() && !rank_identity ? 8 : 4) * nn;
     const std::size_t per_row_b = score_row + 16 * cand + 4 * d() + 4 + 12 * k;
     const std::size_t tile_b = std::min({nq, kMaxQueryTile, budget / per_row_b});
     if (tile_b > 0) return tile_b;
@@ -300,6 +346,9 @@ void GpuFlatIndex::reset() {
   impl_->h_rank_to_row.clear();
   impl_->rank_labels.release();
   impl_->labels_dirty = true;
+  impl_->gemm_norms.release();
+  impl_->gemm_norms_dirty = true;
+  impl_->rank_identity = false;
 }
 
 std::size_t GpuFlatIndex::plan_query_tile(std::size_t num_queries, std::size_t k) const {
@@ -336,7 +385,15 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
 
   // Workspace sized for the largest tile; freed when this call returns.
   DeviceBuffer<float> d_queries(tile * d, im.dev);
-  DeviceBuffer<float> d_qnorms(im.cosine() ? tile : 0, im.dev);
+  const bool gemm = im.gemm() && path != Impl::Path::kFused;
+  DeviceBuffer<float> d_qnorms(im.cosine() || (gemm && metric == Metric::kL2) ? tile : 0, im.dev);
+  DeviceBuffer<float> d_dot(gemm && !im.rank_identity ? tile * n : 0, im.dev);
+  if (gemm && metric == Metric::kL2 && im.gemm_norms_dirty) {
+    im.gemm_norms = DeviceBuffer<float>(n, im.dev);
+    launch_row_norms(im.base.data(), static_cast<std::int64_t>(n), static_cast<std::int64_t>(d),
+                     im.gemm_norms.data(), im.launch, s);
+    im.gemm_norms_dirty = false;
+  }
   const bool bitonic = path != Impl::Path::kSort;  // bitonic or fused
   const bool fused = path == Impl::Path::kFused;
   DeviceBuffer<float> d_scores(fused ? 0 : tile * n, im.dev);
@@ -367,7 +424,7 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
     d_queries.copy_from_host(queries.row(q0), rows * d, 0, s);
     if (timed) e1.record(s);
 
-    if (im.cosine()) {
+    if (im.cosine() || (gemm && metric == Metric::kL2)) {
       launch_row_norms(d_queries.data(), static_cast<std::int64_t>(rows), static_cast<std::int64_t>(d),
                        d_qnorms.data(), im.launch, s);
     }
@@ -387,6 +444,26 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
       // Scoring + first selection pass in one kernel; candidates land in buffer A.
       launch_fused_scores_topk(metric, args, static_cast<std::int64_t>(k), d_cand_keys_a.data(),
                                d_cand_ranks_a.data(), cand_stride, s);
+    } else if (gemm) {
+      // dot (row order) = base (n x d, row-major) . queries^T, as one column-major
+      // n x rows GEMM: C = op(A) B with A = base viewed d x n (transposed).
+      cublasHandle_t h = im.blas.get();
+      check_blas(cublasSetStream(h, s), "cublasSetStream");
+      check_blas(cublasSetMathMode(h, im.config.distance_kernel == DistanceKernel::kGemmTf32
+                                          ? CUBLAS_TF32_TENSOR_OP_MATH
+                                          : CUBLAS_DEFAULT_MATH),
+                 "cublasSetMathMode");
+      float* dot = im.rank_identity ? d_scores.data() : d_dot.data();
+      const float one = 1.0f, zero = 0.0f;
+      check_blas(cublasSgemm(h, CUBLAS_OP_T, CUBLAS_OP_N, static_cast<int>(n), static_cast<int>(rows),
+                             static_cast<int>(d), &one, im.base.data(), static_cast<int>(d), d_queries.data(),
+                             static_cast<int>(d), &zero, dot, static_cast<int>(n)),
+                 "cublasSgemm");
+      const float* xn =
+          metric == Metric::kL2 ? im.gemm_norms.data() : (im.cosine() ? im.norms.data() : nullptr);
+      launch_gemm_epilogue(metric, dot, d_scores.data(), im.rank_identity ? nullptr : im.rank_to_row.data(),
+                           metric == Metric::kInnerProduct ? nullptr : d_qnorms.data(), xn,
+                           static_cast<std::int64_t>(rows), static_cast<std::int64_t>(n), s);
     } else if (im.config.distance_kernel == DistanceKernel::kTiled) {
       launch_flat_scores_tiled(metric, args, s);
     } else {

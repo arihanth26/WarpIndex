@@ -328,7 +328,7 @@ SearchResult StreamingFlatIndex::search(MatrixView queries, const SearchParams& 
                                   d_ids[b].data(), d_ka.data(), d_ra.data(), d_kb.data(), d_rb.data(), out_s,
                                   out_i, ks);
       } else {
-        if (config_.distance_kernel == DistanceKernel::kTiled) {
+        if (config_.distance_kernel != DistanceKernel::kNaive) {  // GEMM options: tiled per chunk
           launch_flat_scores_tiled(metric, a, ks);
         } else {
           launch_flat_scores(metric, a, launch, ks);

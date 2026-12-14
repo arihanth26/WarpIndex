@@ -71,6 +71,9 @@ class IVFFlatIndex(_IvfMixin):
     ``gpu_cache_bytes > 0`` (CUDA, Phase 4) keeps all lists in pinned host
     memory and caches at most that many bytes of lists on the GPU
     (``cache_policy``: "lru", "gdsf" or "static" with ``warm_cache``).
+    ``topk`` (CUDA): "auto" selects the best k inside the list scan for
+    k <= 64 ("fused" forces it); "bitonic" writes every candidate and selects
+    afterwards (the pre-campaign-5 path).
 
     >>> import numpy as np, warpindex
     >>> x = np.random.rand(20000, 64).astype(np.float32)
@@ -82,13 +85,13 @@ class IVFFlatIndex(_IvfMixin):
     def __init__(self, dimension: int, metric: str = "l2", device: str = "cpu", *, nlist: int = 1024,
                  nprobe: int = 16, kmeans_iters: int = 20, seed: int = 1234, max_train_points: int = 256 * 1024,
                  max_workspace_bytes: int = 1 << 30, fp16_storage: bool = False, gpu_cache_bytes: int = 0,
-                 cache_policy: str = "lru") -> None:
+                 cache_policy: str = "lru", topk: str = "auto") -> None:
         native = _native.require()
         dimension = _check_int("dimension", dimension, 1)
         self._index = native.NativeIVFFlatIndex(dimension, str(metric), str(device), int(nlist), int(nprobe),
                                                 int(kmeans_iters), int(seed), int(max_train_points),
                                                 int(max_workspace_bytes), bool(fp16_storage), int(gpu_cache_bytes),
-                                                str(cache_policy))
+                                                str(cache_policy), str(topk))
         self.last_timings = None
 
     def set_centroids(self, centroids) -> None:
