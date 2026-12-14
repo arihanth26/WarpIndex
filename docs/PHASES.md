@@ -56,7 +56,7 @@ On PACE everything is submitted by `scripts/pace/submit_campaign2.sh` (see scrip
 
 | Item | What changed | Validated by |
 |---|---|---|
-| Batch-size-aware Top-K | `topk="auto"` uses fused for k <= 64 and >= 128 queries per call (fused measured 4-6% faster there), bitonic otherwise | `c4-bench-std`: done, auto = best at every batch size |
+| Batch-size-aware Top-K | `topk="auto"` used fused for k <= 64 and >= 128 queries per call (measured 4-6% faster than unpruned bitonic on H100); superseded in Phase 11 by pruned bitonic | `c4-bench-std`: done |
 | Filter-aware IVF probing | filtered IVF searches examine up to 16x nprobe candidate lists and probe the nearest ones that contain allowed vectors (CPU + GPU, same rule) | `test_cuda_phases`, `c4-filter`: done, rare-filter recall 0.393 -> 0.784 |
 | GPU reranking (IVF-PQ) | with `keep_raw`, raw vectors are kept on the GPU (rank order) and candidates are re-scored there (`rerank_on_gpu=False` keeps host reranking) | `test_cuda_phases`, `c4-rerank`: done, recall 0.721 -> 0.968 at -9% QPS |
 | Real GPU list cache | `IVFFlatIndex(..., gpu_cache_bytes=B, cache_policy="lru"/"gdsf"/"static")`: lists in pinned host memory, B bytes of 64-row list pages on the GPU, per-chunk copy-in, `warm_cache`, `cache_stats`; results identical to the resident index | `test_cuda_phases` (exact equality): done; `c4b-gpucache`: done, 3.1-3.6x faster than page-wise copies; about 10% of resident QPS at 40% capacity |
@@ -64,7 +64,7 @@ On PACE everything is submitted by `scripts/pace/submit_campaign2.sh` (see scrip
 | GIST1M | 960-d evaluation of exact, IVF-Flat, FP16 and IVF-PQ (m = 64) | `c4-gist`: done |
 | FAISS GPU | WarpIndex vs FAISS GPU on A100 (pip FAISS has no sm_90 kernels) | `c4-faiss-a100`: done; FAISS GPU is 5-8x faster at equal recall (reported) |
 
-## Phase 11: closing the gap to FAISS GPU (campaign 5 measured; campaign 6 pending)
+## Phase 11: closing the gap to FAISS GPU (campaigns 5-6 measured; campaign 7 pending)
 
 Campaign 4 measured FAISS GPU 5-8x faster than WarpIndex at equal recall on an
 A100. Two kernel changes target the two largest gaps; the previous paths stay
@@ -87,3 +87,9 @@ scan (FAISS gap at nprobe 32: 5.9x -> 3.4x); GEMM scoring gives +0.5% (FP32)
 | Exact top-k with a per-query running bound shared across chunks (prunes scores strictly worse; ties kept) | `test_cuda_phases`: identical to unpruned, ties, filters, k up to 512 | `warpindex-flat` vs `warpindex-flat-unpruned` |
 
 Submit with `bash scripts/pace/submit_campaign6.sh`.
+
+Campaign 6: pruned selection makes GEMM exact search 29,473 QPS (= FAISS GPU,
+29,544) and TF32 45,832 (1.55x FAISS, recall 1.000 on SIFT1M); scratch reuse
+adds 1-8% to IVF. Third round, awaiting campaign 7: `topk="auto"` = pruned
+bitonic everywhere (fused explicit-only), which also moves the IVF coarse
+search off the fused kernel. Submit with `bash scripts/pace/submit_campaign7.sh`.

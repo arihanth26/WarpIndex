@@ -292,6 +292,33 @@ batch 1,024): sharded 670 / 1,312 / 2,611 QPS on 1 / 2 / 4 GPUs (1.96x,
 3.90x); replicated 664 / 1,311 / 2,619. The host merge of per-shard results
 takes 0.16 ms (2 GPUs) and 0.40 ms (4 GPUs) of a 780 / 392 ms batch (0.1%).
 
+## Campaign 6 (Phase 11 round 2, A100, commit 02735ed)
+
+Changes: search scratch kept across calls; exact top-k with a per-query
+running bound shared across chunks (identical results, tested). All tests pass
+(`campaign6/warpindex-c6-corr-a100-7750377`).
+
+**Exact search, SIFT1M, batch 256** (FAISS GPU in the same run: 29,544 QPS):
+
+| WarpIndex variant | Recall | QPS | vs FAISS |
+|---|---|---|---|
+| tiled, `auto` (ran the fused kernel at batch >= 128) | 1.000 | 5,880 | 0.20x |
+| tiled, unpruned bitonic | 1.000 | 5,991 | 0.20x |
+| cuBLAS GEMM + pruned bitonic | 1.000 | 29,473 | 1.00x |
+| cuBLAS TF32 + pruned bitonic | 1.000 (synthetic: 0.979) | 45,832 | 1.55x |
+
+Pruned selection is the win (GEMM was +0.5% in campaign 5 with unpruned
+selection, and the per-call scratch allocation is gone). The tiled `auto` row
+never used pruning because auto chose the fused kernel at this batch size;
+campaign 7 makes `auto` = pruned bitonic.
+
+**IVF-Flat** (SIFT1M): in-scan 74,974 QPS at nprobe 32 (campaign 5: 73,876),
+57,175 at 64 (55,201): scratch reuse is worth 1-8% here, so allocation was not
+the main fixed cost. The two-pass scan gained 29-64% (larger buffers). The
+IVF coarse search over 4096 centroids also ran on the fused kernel (one block
+per 32 queries, a few SMs busy), the remaining suspect for the ~2 ms floor;
+addressed by the same change in campaign 7.
+
 ## Phase 8
 
 REST service on the GPU (create, add, filtered search, save, metrics, reload)

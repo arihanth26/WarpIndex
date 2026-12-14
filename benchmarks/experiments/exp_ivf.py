@@ -4,6 +4,7 @@
 Methods (each built once per run, then swept over nprobe / rerank):
   warpindex-flat            exact reference (recall 1.0), tiled kernel
   warpindex-flat-unpruned   exact, tiled kernel, top-k without the running bound (CUDA only)
+  warpindex-flat-fused      exact, fused scoring + top-k kernel (the pre-campaign-7 auto at batch >= 128)
   warpindex-flat-gemm       exact, cuBLAS GEMM scoring (CUDA only)
   warpindex-flat-gemm-tf32  exact, GEMM on TF32 tensor cores (CUDA only)
   warpindex-ivf-flat        IVF-Flat, FP32 lists (in-scan top-k for k <= 64)
@@ -69,7 +70,7 @@ def main(argv=None):
         return out
 
     # ---------------- WarpIndex exact (tiled kernel, cuBLAS GEMM, GEMM on TF32 tensor cores)
-    for kern, topk, suffix in (("tiled", "auto", ""), ("tiled", "bitonic", "-unpruned"),
+    for kern, topk, suffix in (("tiled", "auto", ""), ("tiled", "bitonic", "-unpruned"), ("tiled", "fused", "-fused"),
                                ("gemm", "auto", "-gemm"), ("gemm_tf32", "auto", "-gemm-tf32")):
         name = "warpindex-flat" + suffix
         if not enabled(name) or (suffix and not gpu):

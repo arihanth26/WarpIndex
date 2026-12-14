@@ -52,7 +52,7 @@ enum class DistanceKernel : std::uint8_t { kNaive = 0, kTiled = 1, kGemm = 2, kG
 
 /// "naive", "tiled", "gemm" or "gemm_tf32".
 std::string_view distance_kernel_name(DistanceKernel k) noexcept;
-/// Parses "naive" / "tiled". Throws InvalidArgument.
+/// Parses "naive" / "tiled" / "gemm" / "gemm_tf32". Throws InvalidArgument.
 DistanceKernel parse_distance_kernel(std::string_view name);
 
 /// CUDA Top-K selection algorithm (CUDA backend only).
@@ -63,8 +63,10 @@ DistanceKernel parse_distance_kernel(std::string_view name);
 /// | kBitonic | score row + multi-pass bitonic chunk select, k <= 512 (step 2)  |
 /// | kFused   | tiled scoring fused with per-block selection, k <= 64 and the   |
 /// |          | tiled kernel; no score row is written (Phase 1 step 3)          |
-/// | kAuto    | kFused for k <= 64 and >= 128 queries per call, else kBitonic   |
-/// |          | for k <= 512, else kSort (measured on H100, RESULTS_2026-12.md) |
+/// | kAuto    | kBitonic with a per-query running bound that prunes chunks      |
+/// |          | (Phase 11; identical results) for k <= 512, else kSort.         |
+/// |          | Explicit kBitonic keeps the unpruned selection for comparison.  |
+/// | IVF-Flat | kAuto / kFused: in-scan top-k for k <= 64; kBitonic: two-pass   |
 ///
 /// A requested algorithm that does not apply (k too large, naive kernel)
 /// falls back down the list kFused -> kBitonic -> kSort. All order results by

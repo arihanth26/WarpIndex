@@ -16,6 +16,7 @@ C1="${CAMPAIGN_C1:-$HOME/scratch/WarpIndex}"
 C2="${CAMPAIGN_C2:-$HOME/scratch/WarpIndex-c2}"
 C5="${CAMPAIGN_C5:-$HOME/scratch/WarpIndex-c5}"
 C6="${CAMPAIGN_C6:-$HOME/scratch/WarpIndex-c6}"
+C7="${CAMPAIGN_C7:-$HOME/scratch/WarpIndex-c7}"
 STAMP="$(date +%Y-%m-%d)"
 STAGE="$(mktemp -d)/pace-${STAMP}"
 mkdir -p "${STAGE}"
@@ -38,6 +39,7 @@ copy_tree "${C1}" campaign1
 copy_tree "${C2}" campaign2
 [[ -d "${C5}" ]] && copy_tree "${C5}" campaign5
 [[ -d "${C6}" ]] && copy_tree "${C6}" campaign6
+[[ -d "${C7}" ]] && copy_tree "${C7}" campaign7
 if [[ -d "${C2}/docs/paper/generated" ]]; then
   mkdir -p "${STAGE}/paper-generated"
   cp -p "${C2}"/docs/paper/generated/* "${STAGE}/paper-generated/" 2>/dev/null || true

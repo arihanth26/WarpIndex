@@ -1,0 +1,5 @@
+Time (%),Total Time (ns),Instances,Avg (ns),Med (ns),Min (ns),Max (ns),StdDev (ns),Name
+69.3,3553891762,215,16529729.1,1822131.0,535685,36478606,17544735.7,"void warpindex::cuda::<unnamed>::fused_scores_topk_kernel<(warpindex::Metric)0>(warpindex::cuda::FlatScoreArgs, int, float *, int *, long)"
+30.2,1549478161,239,6483172.2,91009.0,39008,16182470,7898735.2,"void warpindex::cuda::<unnamed>::chunk_topk_kernel<(bool)0>(const float *, const int *, long, long, int, float *, int *, long)"
+0.5,26522037,24,1105084.9,1119980.0,916938,1209868,87502.1,"void warpindex::cuda::<unnamed>::ivf_scan_select_kernel<(warpindex::Metric)0, float>(const int *, const int *, const T2 *, const float *, const long *, const int *, const int *, const float *, const float *, const int *, long, long, int, const int *, unsigned long, const int *, float *, int *)"
+0.0,750348,239,3139.5,2913.0,1760,4576,991.6,"warpindex::cuda::<unnamed>::gather_selected_kernel(const float *, const int *, long, const long *, long, long, float, float *, long *)"

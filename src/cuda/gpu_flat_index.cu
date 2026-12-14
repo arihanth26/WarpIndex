@@ -44,8 +44,6 @@ int checked_device_count() {
 }
 }  // namespace
 
-constexpr std::size_t kAutoFusedMinQueries = 128;
-
 // Owns a cuBLAS handle (created on first GEMM search).
 class BlasHandle {
  public:
@@ -143,14 +141,15 @@ struct GpuFlatIndex::Impl {
     const TopKAlgorithm alg = config.topk_algorithm;
     const auto kk = static_cast<std::int64_t>(k);
     if (alg == TopKAlgorithm::kSort) return Path::kSort;
-    // kAuto is batch-size aware. Measured on H100 (n = 1e6, d = 128, k = 10,
-    // docs/experiments/RESULTS_2026-12.md): fused is slower than bitonic below
-    // 128 queries per call (low occupancy) and 4-6% faster from 128 up.
+    // kAuto = bitonic with the running bound (pruned) for k <= 512, sort
+    // beyond. Campaign 4 (H100) had auto pick the fused kernel from 128 queries
+    // per call (4-6% faster than unpruned bitonic); campaign 6 (A100) measured
+    // pruned selection about 5x faster than both, and the fused kernel runs one
+    // block per 32 queries, which leaves most SMs idle for small n (e.g. the
+    // IVF coarse search over 4096 centroids). Fused is now explicit-only.
+    (void)nq;
     const bool fusable = config.distance_kernel == DistanceKernel::kTiled && fused_topk_supported(kk);
-    if (fusable &&
-        (alg == TopKAlgorithm::kFused || (alg == TopKAlgorithm::kAuto && nq >= kAutoFusedMinQueries))) {
-      return Path::kFused;
-    }
+    if (fusable && alg == TopKAlgorithm::kFused) return Path::kFused;
     return bitonic_topk_supported(kk) ? Path::kBitonic : Path::kSort;
   }
 };

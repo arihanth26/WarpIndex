@@ -461,7 +461,7 @@ WI_TEST(gpu_pruned_select_equals_unpruned) {
   for (Metric m : {Metric::kL2, Metric::kInnerProduct, Metric::kCosine}) {
     for (const std::vector<float>* xs : {&D.x, &xt}) {
       IndexConfig ca = cfg(D.d, m, Device::cuda(0)), cb = ca;
-      ca.topk_algorithm = TopKAlgorithm::kAuto;     // pruned for k > 64 / small batches
+      ca.topk_algorithm = TopKAlgorithm::kAuto;     // pruned bitonic
       cb.topk_algorithm = TopKAlgorithm::kBitonic;  // unpruned
       auto a = make_flat_index(ca), b = make_flat_index(cb);
       a->add_with_ids(wi::view(*xs, D.d), IdView{D.ids.data(), D.n});

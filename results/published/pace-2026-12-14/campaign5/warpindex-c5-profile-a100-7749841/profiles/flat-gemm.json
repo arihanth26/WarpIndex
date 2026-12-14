@@ -1,0 +1,12 @@
+{
+ "variant": "flat-gemm",
+ "dataset": "sift-128-euclidean",
+ "nq": 2000,
+ "batch": 256,
+ "k": 10,
+ "nlist": 4096,
+ "nprobe": 32,
+ "qps": 5650.453341790282,
+ "recall": 0.99995,
+ "note": "includes profiler overhead"
+}
