@@ -1,132 +1,535 @@
 % SPDX-License-Identifier: MIT
-% WarpIndex manuscript skeleton (Phase 10).
-% Rule: no performance number is typed into this file. Every number comes from
-% generated/ (built by scripts/paper/make_figures.py from measured results) or
-% is added by hand only after checking it against those files.
+% WarpIndex manuscript (Phase 10, full version after campaign 4).
+% Rule: no performance number is typed into this file unless it was checked
+% against the measured results in results/published/ (summarised in
+% docs/experiments/RESULTS_2026-12.md). Figures are generated from those files
+% by scripts/paper/make_figures.py and scripts/paper/make_figures_c4.py.
 \documentclass[10pt,conference]{IEEEtran}
-\usepackage{graphicx,booktabs,amsmath,url}
+\usepackage{graphicx,booktabs,amsmath,amssymb,url,multirow}
 \newcommand{\results}[1]{\textbf{[RESULT: #1]}}  % placeholder: fill from generated/
 \newcommand{\IfGen}[2]{\IfFileExists{generated/#1}{#2}{\fbox{generated/#1 not built yet}}}
+\newcommand{\np}{n_{\text{probe}}}
+\newcommand{\nl}{n_{\text{list}}}
 
-\title{WarpIndex: A GPU-Native Vector Search Engine with Hierarchical Memory, Adaptive Probing and Filtering}
+\title{WarpIndex: A GPU-Native Vector Search Engine with Hierarchical Memory, List Caching and Filter-Aware Search}
 \author{\IEEEauthorblockN{Author names}\IEEEauthorblockA{Affiliation}}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Vector similarity search underpins retrieval-augmented generation and recommendation. GPU search engines are fast
-when the index fits in device memory and the workload is uniform; production workloads are neither. We present
-WarpIndex, an open-source GPU vector search engine that combines (i) fused distance and top-$k$ kernels for exact
-search, (ii) IVF-Flat and IVF-PQ approximate indexes with FP16 storage and exact re-ranking, (iii) out-of-core search
-that streams vectors from host memory or NVMe with copy/compute overlap, (iv) cost-aware GPU caching of inverted
-lists, (v) query-adaptive probing, (vi) label filtering and deletion, and (vii) multi-GPU sharding and replication.
-On an NVIDIA H100, the exact-search kernels reduce GPU time per 32-query batch at $10^6\times128$ from 30.2\,ms to
-2.9\,ms ($10.3\times$). On SIFT1M, IVF-Flat serves 78k queries/s at recall@10 0.915 ($7.6\times$ exact search and
-$2.6\times$ FAISS on 24 CPU cores at equal settings, though FAISS on an A100 GPU is $5$--$8\times$ faster than WarpIndex
-at equal recall); FP16 lists halve GPU memory at equal recall and IVF-PQ needs
-48\,MB instead of 524\,MB. Streaming 32M vectors from pinned host memory retains 93\% of in-GPU throughput, label
-prefiltering is exact at selectivity-independent cost, filter-aware probing doubles IVF recall for rare labels
-(0.393 to 0.784), GPU re-ranking lifts IVF-PQ recall from 0.721 to 0.968 for 9\% of throughput, and four GPUs scale
-throughput $3.4$--$3.9\times$. On GIST1M (960-d), FP16 lists are both half the memory and $1.2$--$1.3\times$ faster. In a
-trace-driven study, a static hot set is the best list cache under stable skew and GDSF under drift, with a large gap
-to Belady's optimum. Two ideas did not pay off and are reported as such: a fused scoring/top-$k$ kernel (slower below
-128 queries per batch; it is now selected only for large batches) and centroid-gap adaptive probing.
+Vector similarity search underpins retrieval-augmented generation, recommendation and deduplication. GPU search
+engines are fast when the index fits in device memory, queries are uniform and no predicates are attached; production
+workloads are rarely like that. We present WarpIndex, an open-source GPU vector search engine in CUDA C++ with a
+Python API and a REST service. It combines (i) tiled distance and multi-pass bitonic top-$k$ kernels for exact
+search, with a batch-size-aware choice of a fused kernel; (ii) IVF-Flat (FP32 or FP16 lists) and IVF-PQ indexes with
+GPU re-ranking; (iii) out-of-core exact search that streams vectors from pinned host memory or a file with copy/compute
+overlap; (iv) a paged GPU cache of inverted lists with LRU, GDSF and static policies; (v) label filtering and deletion
+evaluated inside the GPU scan, with filter-aware probing; (vi) query-adaptive probing; and (vii) multi-GPU sharding
+and replication. We evaluate on four NVIDIA GPU generations with SIFT1M, GloVe-100, GIST1M and a clustered synthetic
+set. On an H100, the exact-search kernels cut GPU time per 32-query batch at $10^6\times128$ from 30.2\,ms to 2.9\,ms
+($10.3\times$); IVF-Flat serves 78k queries/s at recall@10 0.915 on SIFT1M ($7.6\times$ exact search and $2.6\times$ FAISS
+on 24 CPU cores); GPU re-ranking lifts IVF-PQ recall from 0.721 to 0.968 and is $3.1\times$ faster than host re-ranking;
+filter-aware probing doubles IVF recall for a 0.1\%-selective label (0.393 to 0.784); streaming 32M vectors from pinned
+memory keeps 93\% of in-GPU throughput; and four GPUs scale throughput $3.4$--$3.9\times$. We also report what did not
+work: a fused scoring/top-$k$ kernel loses below 128 queries per batch, centroid-gap adaptive probing does not beat fixed
+probing, the GPU list cache extends capacity but not speed, and FAISS on an A100 GPU is $5$--$8\times$ faster than
+WarpIndex at equal recall.
 \end{abstract}
 
 \section{Introduction}
-Motivation: embeddings at scale; GPU memory is the binding constraint; workloads are skewed and filtered.
-Contributions:
+Embedding models turn text, images and users into vectors, and $k$-nearest-neighbour (kNN) search over those vectors
+has become a core systems primitive: retrieval-augmented generation (RAG)~\cite{lewis2020rag} retrieves passages for
+every prompt, and recommendation, search and deduplication pipelines issue millions of queries per second. GPUs are a
+natural fit: a batch of queries against a database of vectors is a dense, bandwidth- and compute-heavy computation,
+and FAISS~\cite{johnson2019faiss} showed that carefully engineered GPU kernels outperform CPUs by large factors.
+
+Three properties of real deployments strain GPU search engines:
+\begin{enumerate}
+\item \textbf{Memory.} High-bandwidth GPU memory is small and expensive relative to the corpora people want to index.
+Once an index does not fit, most GPU engines either fail or fall back to the CPU.
+\item \textbf{Skew.} Query streams are skewed: a minority of inverted lists receives most probes, and popularity
+drifts. A system that moves every probed list over PCIe for every query wastes bandwidth that a cache could save.
+\item \textbf{Predicates.} Applications attach filters (tenant, language, date bucket) to queries. Filtering after
+search misses results when the filter is selective; filtering before search in an IVF index loses recall because the
+probed lists may hold few allowed vectors.
+\end{enumerate}
+
+WarpIndex is a GPU-native engine built around these constraints. Its contributions are:
 \begin{itemize}
-\item A fused scoring and selection kernel that removes the $O(n_q n)$ score matrix of exact GPU search
-      (Section~\ref{sec:kernels}).
-\item A memory hierarchy (GPU, pinned host RAM, NVMe) for exact and IVF search, with a trace-driven study of which
-      inverted lists to keep on the GPU (Sections~\ref{sec:memory},~\ref{sec:cache}).
-\item Query-adaptive probing and label-filtered search integrated into the GPU scan (Section~\ref{sec:adaptive}).
-\item An evaluation on SIFT1M, GloVe-100 and GIST1M against FAISS (Section~\ref{sec:eval}).
+\item Exact-search kernels (tiled scoring, multi-pass bitonic top-$k$, a fused variant, CUB sort) in a common
+\emph{rank space} that gives deterministic tie-breaking, plus a measured, batch-size-aware selection rule
+(Section~\ref{sec:kernels}).
+\item IVF-Flat and IVF-PQ indexes with FP16 list storage and GPU re-ranking from raw vectors kept in rank order
+(Section~\ref{sec:ivf}).
+\item Out-of-core exact search over pinned RAM or files with two streams and double buffering
+(Section~\ref{sec:memory}).
+\item A paged GPU cache for inverted lists, whose results are bit-identical to a fully resident index, and a
+trace-driven study of LRU, LFU, static, GDSF and Belady caching (Section~\ref{sec:cache}).
+\item Label filtering, tombstone deletes and filter-aware IVF probing inside the GPU scan
+(Section~\ref{sec:filter}).
+\item An evaluation over four GPU generations and four datasets, including a like-for-like comparison with FAISS on
+the same A100, and an explicit account of negative results (Sections~\ref{sec:eval}--\ref{sec:discussion}).
 \end{itemize}
 
-\section{Background}
-Exact $k$-NN; IVF~\cite{jegou2011pq}; product quantization and asymmetric distance computation~\cite{jegou2011pq};
-GPU $k$-selection~\cite{johnson2019faiss}; graph indexes~\cite{malkov2020hnsw,ootomo2024cagra}.
+\section{Background}\label{sec:background}
+\textbf{Exact kNN.} Given $n$ database vectors $x_i\in\mathbb{R}^d$ and a query $q$, exact search computes all $n$
+scores (squared L2, inner product or cosine) and selects the best $k$. For a batch of $n_q$ queries the scoring step is
+a matrix product with $O(n_q n d)$ work; selection is $O(n_q n)$ work but irregular. FAISS computes L2 scores as a
+GEMM using $\lVert q-x\rVert^2=\lVert q\rVert^2-2q^\top x+\lVert x\rVert^2$ and selects with warp-level
+$k$-selection~\cite{johnson2019faiss}. Bitonic networks~\cite{batcher1968sorting} are a common GPU alternative for
+small $k$.
 
-\section{Design}
+\textbf{IVF.} An inverted file partitions the database with $k$-means into $\nl$ lists; a query is compared with the
+centroids and only the $\np$ nearest lists are scanned. Recall grows with $\np$, cost grows roughly linearly with it.
+
+\textbf{Product quantization.} PQ~\cite{jegou2011pq} splits a vector into $m$ sub-vectors and encodes each with one
+byte (a 256-entry codebook per sub-space). Asymmetric distance computation (ADC) builds an $m\times256$ lookup table
+per query and scores a code with $m$ table lookups. PQ shrinks memory by $4d/m$ but caps recall; re-ranking the best
+candidates with exact distances recovers it~\cite{jegou2011searching}.
+
+\textbf{Filtered search.} \emph{Postfiltering} searches for $k'>k$ results and drops disallowed ones; it misses
+results when the filter is selective. \emph{Prefiltering} evaluates the predicate during the scan; for IVF it
+restricts results to allowed vectors but still probes lists chosen without regard to the filter.
+
+\textbf{Caching.} With cost and size differing per object, GreedyDual-Size(-Frequency)~\cite{cao1997gds,cherkasova1998gdsf}
+weighs recency, frequency and transfer cost; Belady's algorithm~\cite{belady1966} evicts the object used furthest in
+the future and is the offline optimum for hit rate.
+
+\section{System overview}\label{sec:overview}
+WarpIndex is a C++17/CUDA library with a CPU reference backend, a CUDA backend, Python bindings, a standard-library
+REST service and a RAG demo. All indexes share one interface (\texttt{add}, \texttt{search}, \texttt{remove\_ids},
+\texttt{set\_labels}, \texttt{save}/\texttt{load}); a \texttt{SearchParams} structure carries $k$, $\np$, a 64-bit
+label mask, the re-rank factor and the top-$k$ algorithm. Table~\ref{tab:indexes} lists the index types.
+
+\begin{table}[t]\centering
+\caption{Index types}\label{tab:indexes}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}ll@{}}\toprule
+Index & Where the data lives \\\midrule
+Flat (exact) & GPU memory, FP32 \\
+StreamingFlat (exact) & pinned host RAM or a file; GPU staging \\
+IVF-Flat & GPU (FP32 or FP16 lists), or host lists + GPU cache \\
+IVF-PQ & GPU codes; optional raw vectors on GPU for re-ranking \\
+Sharded / Replicated Flat & several GPUs \\\bottomrule
+\end{tabular}}
+\end{table}
+
+Every GPU index has a CPU twin implementing the same algorithm in plain C++. The CPU twin is the test oracle: GPU
+results must match it (exactly for exact search, by overlap for approximate search), and a float64 brute-force
+oracle defines ground truth for recall.
+
+\section{Design}\label{sec:design}
 \subsection{Exact search kernels}\label{sec:kernels}
-Tiled, coalesced scoring (32 queries $\times$ 64 vectors $\times$ 32 dimensions in shared memory, $4\times2$ register
-tiles); multi-pass bitonic chunk selection; fused scoring with per-block candidate lists. Results are bit-identical
-across kernels and to a CPU oracle (ties by ascending ID).
-\subsection{Approximate indexes}
-IVF-Flat (FP32 or FP16 list storage) and IVF-PQ ($m$ one-byte sub-quantizers, lookup tables in shared memory,
-cosine ranked through L2 ADC on unit vectors, optional exact re-ranking).
-\subsection{Hierarchical memory}\label{sec:memory}
-Chunked streaming from pinned RAM or a file through two device buffers on two streams; exact host merge.
-\subsection{List caching}\label{sec:cache}
-Policies LRU, LFU, static, GreedyDual-Size-Frequency~\cite{cao1997gds,cherkasova1998gdsf} and Belady's
-reference~\cite{belady1966}; prefetching of the next-ranked lists. The GPU cache stores lists in 64-row pages
-addressed through a page table, so skewed list sizes waste at most one partial page per list; misses are staged
-with one copy per list and scattered into pages on the GPU.
-\subsection{Adaptive probing and filtering}\label{sec:adaptive}
-Per-query probe counts from the centroid-score gap~\cite{li2020adaptive}; 64-label masks and tombstones evaluated
-inside the scan. Filter-aware probing ranks up to $\max(16\,n_{\text{probe}},256)$ nearest lists and probes the
-nearest ones that hold allowed vectors, using per-list label histograms.
-\subsection{Multi-GPU}
-Sharding (capacity) with exact merge; replication (throughput).
+\textbf{Rank space.} Before search, database rows are ordered by ascending external ID and identified by their rank.
+Kernels compare (score, rank) pairs, so ties are broken by smaller ID on every backend and GPU results can be checked
+for exact equality against the CPU.
 
-\section{Implementation}
-C++17/CUDA, pybind11, a REST service and a RAG example. Correctness: CPU and NumPy oracles, sanitizer builds,
-GPU tests on V100, A100, L40S and H100.
+\textbf{Tiled scoring.} The scoring kernel computes a $32\times64$ tile (queries $\times$ vectors) per thread block,
+stepping through dimensions 32 at a time in shared memory. Eight warps each own four queries; each lane owns two
+vectors, so a thread accumulates a $4\times2$ register block. The kernel writes a row of $n$ scores per query.
+
+\textbf{Bitonic top-$k$.} Selection splits each score row into chunks of 2048 candidates, and a 512-thread block sorts
+each chunk with a bitonic network and keeps its best $k$. Survivors are merged in further passes until $k$ remain.
+This path covers $k\le512$; larger $k$ uses CUB segmented sort.
+
+\textbf{Fused scoring and top-$k$.} To avoid materialising the score row, the fused kernel keeps a 128-entry candidate
+row per query in shared memory (up to 64 current best plus 64 staged), scoring the same $32\times64$ tiles and merging
+staged candidates by bitonic merge. It applies to $k\le64$.
+
+\textbf{Selection rule.} On H100 the fused kernel needs about 45\,KB of shared memory per block and reaches 30\%
+occupancy, against 97\% for the scoring kernel alone (Section~\ref{sec:eval-exact}). It wins only when the batch is
+large enough to fill the GPU, so \texttt{topk="auto"} uses the fused kernel for $k\le64$ and $n_q\ge128$, bitonic
+for $k\le512$ otherwise, and sort beyond.
+
+\subsection{Approximate indexes}\label{sec:ivf}
+\textbf{IVF-Flat.} Centroids are trained with $k$-means on the GPU. Vectors are stored contiguously by list together
+with their ranks, optional norms (cosine) and labels. The scan kernel (256 threads per block) processes one (query,
+probed list) pair per block, writing candidates that a top-$k$ pass reduces. With \texttt{fp16\_storage} lists are
+stored in half precision and accumulated in FP32, halving list memory.
+
+\textbf{IVF-PQ.} Residuals are encoded with $m\le64$ one-byte sub-quantizers. Each block builds the ADC lookup table
+for its query in shared memory and scans codes with $m$ lookups per vector. Cosine similarity is ranked through L2
+ADC on unit-normalised vectors.
+
+\textbf{GPU re-ranking.} With \texttt{keep\_raw}, raw vectors (and norms for cosine) are kept on the GPU in rank order.
+The PQ scan returns $k'=r\cdot k$ candidates for a re-rank factor $r$; a re-rank kernel recomputes their exact
+distances and a final top-$k$ pass selects the result, so no candidate leaves the GPU. Host re-ranking remains
+available.
+
+\subsection{Hierarchical memory: out-of-core exact search}\label{sec:memory}
+\texttt{StreamingFlatIndex} keeps vectors in pinned host memory or a file. The database is processed in chunks: while
+chunk $j$ is scored and reduced on one stream, chunk $j+1$ is copied on another into the second of two device
+buffers (double buffering, event-synchronised). Per-chunk top-$k$ results are merged exactly on the host. GPU memory
+use is fixed by the chunk size, not by $n$.
+
+\subsection{List caching}\label{sec:cache}
+For IVF-Flat indexes larger than the GPU, lists stay in pinned host memory and a GPU cache of
+\texttt{gpu\_cache\_bytes} holds a subset of them.
+
+\textbf{Paging.} The first design gave every list a fixed slot sized for the longest list. Under skewed list sizes
+most of each slot was empty, and a test showed one query could need more lists than the cache held. The cache now
+stores lists in 64-row pages anywhere in a device arena; the scan kernel maps row $i$ of list $\ell$ to arena row
+$\text{pt}[\text{ps}[\ell]+\lfloor i/64\rfloor]\cdot64+(i\bmod64)$ through a per-list page start $\text{ps}$ and a
+page table $\text{pt}$, so at most one partial page per list is wasted. Resident indexes pass a null page table and
+are unaffected.
+
+\textbf{Misses.} Queries are processed in chunks whose unpinned lists fit in the evictable pages. Missing lists are
+first copied to a device staging buffer with one transfer per array (vectors, ranks, norms) at page-aligned offsets;
+one scatter kernel then moves the staged pages into their arena pages. The first version issued two or three small
+copies per page and was bound by per-copy overhead (Section~\ref{sec:eval-cache}).
+
+\textbf{Policies.} LRU evicts the least recently used list; GDSF assigns priority
+$c + f\cdot(1+L/s)$ to a list of size $s$ with frequency $f$, inflation clock $c$ and a latency term $L$ worth about
+10\,$\mu$s of transfer; \emph{static} pins the lists most frequently probed by a warm-up set, keeping at least a quarter
+of the pages (and enough for the $\np$ largest lists) evictable under LRU. Results never depend on the cache: every
+run in our evaluation returns IDs identical to the resident index.
+
+\subsection{Filtering and deletion}\label{sec:filter}
+Each vector carries a label in $[0,63]$; a query carries a 64-bit mask of allowed labels. The scan kernels test the
+label of each candidate before it enters selection (prefiltering), so the cost does not depend on selectivity.
+Deletion writes a tombstone label that no mask allows.
+
+\textbf{Filter-aware probing.} Plain prefiltered IVF probes the $\np$ nearest lists even if they contain no allowed
+vectors. WarpIndex keeps a per-list label histogram; for a filtered query it ranks the
+$\min(\nl,\max(16\np,256))$ nearest centroids and probes the nearest $\np$ lists that hold at least one allowed vector.
+The CPU and GPU indexes share the rule, so filtered GPU results can be checked against the CPU.
+
+\subsection{Adaptive probing}\label{sec:adaptive}
+Following the observation that queries differ in difficulty~\cite{li2020adaptive}, an optional rule chooses a
+per-query probe count from the gap between centroid scores: lists are probed while their centroid score is within a
+ratio of the best, up to a cap.
+
+\subsection{Multi-GPU}\label{sec:multigpu}
+\texttt{ShardedFlatIndex} splits the database across GPUs, searches all shards in parallel and merges per-shard top-$k$
+lists on the host (timed separately). \texttt{ReplicatedFlatIndex} keeps a full copy per GPU and splits the query batch.
+
+\subsection{Persistence and service}
+Indexes serialise to a versioned binary format (\texttt{WARPIDX1}) that records the configuration, IDs, labels,
+tombstones and index payload. A REST service exposes create, add, (filtered) search, save, reload and metrics, and a
+RAG demo retrieves passages through it.
+
+\section{Implementation and testing}\label{sec:impl}
+The core is C++17 and CUDA; the Python package wraps it with pybind11 and adds dataset loaders, the service and the
+experiment suite. Correctness tests cover the CPU indexes, the CUDA kernels against the CPU twins (exact equality for
+exact search and for the GPU cache against the resident index; overlap $\ge0.97$ for filtered IVF and GPU re-ranking
+against host re-ranking), persistence round-trips and the service. Continuous integration builds with GCC and Clang,
+runs address/undefined-behaviour sanitizers, compiles the CUDA code without a GPU and checks formatting. On PACE every
+campaign starts with a correctness job; the experiments depend on it.
+
+\section{Methodology}\label{sec:method}
+\textbf{Hardware.} PACE ICE cluster at Georgia Tech: NVIDIA H100 80\,GB HBM3 (sm\_90) for most experiments, A100
+PCIe 40\,GB (sm\_80) for the FAISS GPU comparison, and V100 and L40S for correctness. CUDA 12.6.1, Python 3.11.9.
+
+\textbf{Datasets.} SIFT1M ($10^6\times128$, L2)~\cite{jegou2011pq}, GloVe-100 ($1.18\cdot10^6\times100$,
+cosine)~\cite{pennington2014glove}, GIST1M ($10^6\times960$, L2), all from ANN-Benchmarks~\cite{aumuller2020annbench}, and
+a clustered synthetic set ($10^6\times128$, L2). Larger synthetic sets are used for streaming and multi-GPU.
+
+\textbf{Metrics.} Recall@10 against a float64 exact oracle; QPS as queries divided by wall-clock time over full
+passes (batches of 256 for the experiment suite, three repetitions); GPU memory as the bytes of device buffers held
+by the index. Unless noted, $k=10$ and $\nl=4096$.
+
+\textbf{Baselines.} FAISS 1.14.1 (pip): CPU with 24 cores on the H100 nodes, and GPU on an A100, because the pip
+wheel ships no sm\_90 kernels. Both libraries use the same $\nl$, $m$, $\np$, batch size and timing code.
+
+\textbf{Campaigns.} Results come from four PACE campaigns (December 2026); every number below is taken from the
+archived result files, which are published with the code together with the job logs and environment captures.
 
 \section{Evaluation}\label{sec:eval}
-Setup: PACE ICE GPUs; datasets from ANN-Benchmarks~\cite{aumuller2020annbench}; FAISS~\cite{johnson2019faiss} at equal
-$n_{\text{list}}$, $m$ and $n_{\text{probe}}$.
-\subsection{Exact search}
-\IfGen{tab_flat.tex}{\begin{table}[t]\centering\caption{Exact search (measured)}\input{generated/tab_flat.tex}\end{table}}
-Batch-aware top-$k$ selection (bitonic up to 32 queries per call, fused from 128) matches the fastest method at
-every batch size: 942, 8{,}818, 9{,}919 and 10{,}661 queries/s at batch 1, 32, 128 and 512 ($n=10^6$, $d=128$).
-\subsection{Approximate search}
-\IfGen{tab_ivf.tex}{\begin{table}[t]\centering\caption{Best QPS at a recall target (measured)}\resizebox{\columnwidth}{!}{\input{generated/tab_ivf.tex}}\end{table}}
-\IfGen{fig_pareto_sift-128-euclidean.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_pareto_sift-128-euclidean.pdf}\caption{Recall--QPS on SIFT1M}\end{figure}}
-GPU re-ranking (re-scoring $8k$ PQ candidates with raw vectors kept on the GPU) raises SIFT1M recall at
-$m=32$, $n_{\text{probe}}=64$ from 0.721 to 0.968 (52.8k to 47.8k queries/s). On GIST1M, IVF-Flat reaches recall
-0.966 at 10.9k queries/s ($2.9\times$ exact); FP16 lists keep recall at 14.6k queries/s in 1.95\,GB instead of
-3.87\,GB, while IVF-PQ with $m=64$ plateaus near 0.79 even with re-ranking.
-On the same A100 and harness, FAISS GPU 1.14.1 is $5$--$8\times$ faster than WarpIndex at equal recall
-(e.g.\ IVF-Flat $n_{\text{probe}}=32$: 250.8k vs.\ 42.6k queries/s at recall 0.918 vs.\ 0.915; exact: 29.5k vs.\
-5.7k). WarpIndex's contribution is therefore functionality FAISS lacks---streaming, list caching, in-scan filtering
-with filter-aware probing, deletes---rather than kernel speed.
-\subsection{Out-of-core search}
-\IfGen{fig_streaming.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_streaming.pdf}\caption{QPS vs.\ index size per memory tier}\end{figure}}
-\subsection{Caching}
-\IfGen{fig_cache.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_cache.pdf}\caption{Hit rate vs.\ GPU cache capacity}\end{figure}}
-The real GPU cache returns identical results to the resident index in every run. On SIFT1M with a Zipf query
-stream, the static hot set again has the highest hit rate (0.37 at 20\% capacity vs.\ 0.25 LRU and 0.26 GDSF).
-Staging misses with one copy per list made the cache $3.1$--$3.6\times$ faster than page-wise copies; at 40\%
-capacity it serves 9.7k queries/s, about 10\% of the resident index, so it extends capacity rather than speed.
-\subsection{Adaptive probing and filtering}
-\IfGen{fig_adaptive.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_adaptive.pdf}\caption{Adaptive vs.\ fixed probing}\end{figure}}
-Filter-aware probing raises IVF recall for a 0.1\%-selective label from 0.393 to 0.784 on SIFT1M (0.9995 on
-clustered synthetic data) at 53k queries/s, $5.6\times$ exact prefiltering.
-\IfGen{fig_filter.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_filter.pdf}\caption{Filtered search vs.\ selectivity}\end{figure}}
-\subsection{Multi-GPU}
-\IfGen{fig_scaling.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_scaling.pdf}\caption{Sharding and replication}\end{figure}}
-\subsection{Threats to validity}
-Synthetic workloads for caching; trace-driven (modelled) transfer costs; shared cluster nodes; FAISS versions; the FAISS GPU comparison is on A100 only (the pip wheel has no H100
-kernels).
+\subsection{Exact search}\label{sec:eval-exact}
+Table~\ref{tab:kernels} breaks down GPU time per 32-query batch at $n=10^6$, $d=128$ (Nsight Systems).
+Tiling the scoring kernel halves the time; replacing the CUB sort with bitonic selection gives the bulk of the gain,
+$10.3\times$ overall. The fused kernel is \emph{slower} (3.62\,ms): it runs at 30\% occupancy because each block
+holds about 45\,KB of candidate rows and serialises on merges, while writing and re-reading the score row costs
+little on H100 (scoring alone is 0.60\,ms and compute-bound).
 
-\section{Related work}
-GPU ANN: FAISS~\cite{johnson2019faiss}, SONG~\cite{zhao2020song}, GGNN~\cite{groh2022ggnn}, CAGRA~\cite{ootomo2024cagra}.
-Disk-based: DiskANN~\cite{subramanya2019diskann}, SPANN~\cite{chen2021spann}. Quantization: PQ~\cite{jegou2011pq},
-ScaNN~\cite{guo2020scann}. Filtering: Filtered-DiskANN~\cite{gollapudi2023filtered}. Systems: Milvus~\cite{wang2021milvus}.
-RAG~\cite{lewis2020rag}.
+\begin{table}[t]\centering
+\caption{Exact search, GPU time per 32-query batch (H100, $n=10^6$, $d=128$, $k=10$)}\label{tab:kernels}
+\begin{tabular}{@{}lrr@{}}\toprule
+Variant & ms / batch & Speed-up \\\midrule
+naive scoring + CUB sort & 30.22 & 1.0$\times$ \\
+tiled scoring + CUB sort & 15.33 & 2.0$\times$ \\
+tiled scoring + bitonic top-$k$ & \textbf{2.92} & \textbf{10.3$\times$} \\
+fused scoring + top-$k$ & 3.62 & 8.3$\times$ \\\bottomrule
+\end{tabular}
+\end{table}
+
+End to end (Table~\ref{tab:batch}), the fused kernel loses badly at small batches (300 vs 942 QPS at batch 1) but
+is 4--6\% faster from 128 queries per call, where the score row it avoids is largest. The batch-aware rule matches
+the best method at every batch size. GPU exact search is about $60$--$70\times$ NumPy on the CPU at batch 32 and
+above.
+
+\begin{table}[t]\centering
+\caption{Exact search QPS by batch size (H100, $n=10^6$, $d=128$, $k=10$; campaign 4)}\label{tab:batch}
+\begin{tabular}{@{}rrrrrr@{}}\toprule
+Batch & auto & bitonic & fused & sort & NumPy \\\midrule
+1 & 942 & 942 & 300 & 148 & 101 \\
+8 & 5,087 & 5,085 & 2,107 & 939 & 138 \\
+32 & 8,818 & 8,718 & 8,055 & 1,891 & 149 \\
+128 & 9,919 & 9,406 & 9,841 & 2,032 & 152 \\
+512 & 10,661 & 10,286 & 10,661 & 2,067 & 153 \\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Approximate search}
+Table~\ref{tab:sift} summarises SIFT1M on the H100 and Fig.~\ref{fig:pareto} shows the recall--QPS curves.
+IVF-Flat serves $7.6\times$ the exact QPS at recall 0.915 and $5.3\times$ at 0.966. FP16 lists halve GPU memory at
+identical recall and slightly higher QPS (on GloVe-100: 257 vs 494\,MB). GloVe-100 is harder for IVF at this
+$\nl$: IVF-Flat reaches recall 0.918 at $\np=128$ with 29.8k QPS, against 9.2k QPS for exact search.
+
+\begin{table}[t]\centering
+\caption{SIFT1M on H100 ($\nl=4096$, $k=10$)}\label{tab:sift}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llrrr@{}}\toprule
+Method & Setting & Recall & QPS & GPU MB \\\midrule
+exact flat & -- & 1.000 & 10,348 & 524 \\
+IVF-Flat FP32 & $\np=32$ & 0.915 & 78,282 & 526 \\
+IVF-Flat FP32 & $\np=64$ & 0.966 & 55,301 & 526 \\
+IVF-Flat FP16 & $\np=64$ & 0.966 & 55,785 & 270 \\
+IVF-PQ $m=32$ & $\np=64$ & 0.721 & 52,813 & 48 \\
+IVF-PQ $m=32$, host re-rank & $\np=64$, $r=8$ & 0.968 & 15,648 & 48$^\ast$ \\
+IVF-PQ $m=32$, GPU re-rank & $\np=64$, $r=8$ & 0.968 & 47,803 & 48$^\dagger$ \\\bottomrule
+\end{tabular}}\\[2pt]
+\footnotesize $^\ast$raw vectors in host RAM. $^\dagger$PQ codes; raw vectors also kept on the GPU.
+\end{table}
+
+\IfGen{fig_pareto_sift-128-euclidean.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_pareto_sift-128-euclidean.pdf}\caption{Recall--QPS on SIFT1M (H100 for WarpIndex, 24 CPU cores for FAISS).}\label{fig:pareto}\end{figure}}
+
+\textbf{GPU re-ranking.} PQ alone plateaus: with $m=32$, recall rises only from 0.699 to 0.721 between $\np=32$ and 64.
+Re-ranking $8k$ candidates on the GPU lifts it to 0.911 and 0.968 at a cost of 9--12\% throughput
+(Fig.~\ref{fig:rerank}); with $m=16$ it goes from 0.572 to 0.948. At recall 0.968 GPU re-ranking serves 47.8k QPS,
+$3.1\times$ the 15.6k QPS of host re-ranking, because candidates no longer cross PCIe. The price is GPU memory for the
+raw vectors, which removes PQ's memory advantage on the GPU; host re-ranking remains the option when memory is
+the constraint.
+
+\IfGen{fig_rerank.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_rerank.pdf}\caption{IVF-PQ on SIFT1M (H100), with and without GPU re-ranking ($r=8$).}\label{fig:rerank}\end{figure}}
+
+\textbf{High dimension (GIST1M).} At $d=960$ (Table~\ref{tab:gist}, Fig.~\ref{fig:gist}) IVF-Flat reaches recall 0.966
+at 10.9k QPS, $2.9\times$ exact search. FP16 lists are here both half the memory and $1.2$--$1.3\times$ faster at
+the same recall, because the scan is bandwidth-bound. IVF-PQ with $m=64$ (15 dimensions per sub-quantizer) plateaus at
+0.37 without and 0.79 with re-ranking: the codes discard too much at this dimension, and larger $m$ or a learned
+rotation such as OPQ~\cite{ge2014opq} would be needed.
+
+\begin{table}[t]\centering
+\caption{GIST1M ($d=960$) on H100, 1,000 queries}\label{tab:gist}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrr@{}}\toprule
+Method & Recall & QPS & GPU GB \\\midrule
+exact flat & 1.000 & 3,748 & 3.85 \\
+IVF-Flat, $\np=64$ / 128 & 0.900 / 0.966 & 14,943 / 10,879 & 3.87 \\
+IVF-Flat FP16, $\np=64$ / 128 & 0.900 / 0.965 & 18,068 / 14,591 & 1.95 \\
+IVF-PQ $m=64$ + GPU re-rank, $\np=128$ & 0.789 & 10,291 & 3.95 \\\bottomrule
+\end{tabular}}
+\end{table}
+
+\IfGen{fig_gist.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_gist.pdf}\caption{GIST1M ($d=960$) on H100.}\label{fig:gist}\end{figure}}
+
+\subsection{Comparison with FAISS}\label{sec:eval-faiss}
+\textbf{CPU.} Against FAISS on 24 CPU cores at equal $\nl$, $m$ and $\np$, WarpIndex on the H100 is $2.6\times$
+faster for IVF-Flat at $\np=32$ (78.3k vs 29.6k QPS), $3.3\times$ at $\np=64$, and $2.1\times$ for IVF-PQ $m=32$.
+Recall agrees within 0.01 at every setting (e.g.\ 0.915 vs 0.919; 0.721 vs 0.728), an independent check of our IVF and
+PQ implementations. This comparison pits a GPU against a CPU and shows the value of the GPU path, not of our kernels.
+
+\textbf{GPU.} The like-for-like comparison is FAISS GPU on the same A100 with the same harness
+(Table~\ref{tab:faissgpu}, Fig.~\ref{fig:faissgpu}). Recall again agrees within 0.01, and FAISS is $5$--$8\times$
+faster: 29.5k vs 5.7k QPS for exact search and 250.8k vs 42.6k QPS for IVF-Flat at $\np=32$. The synthetic dataset
+shows the same pattern. We have not profiled FAISS, but two differences are likely to matter: FAISS computes exact
+scores as a cuBLAS GEMM rather than a hand-written tile kernel, and its IVF scan and $k$-selection are more heavily
+optimised than our one-block-per-(query, list) scan followed by a separate top-$k$ pass. WarpIndex's contribution
+is therefore the functionality FAISS lacks (out-of-core streaming, list caching, in-scan filtering with filter-aware
+probing, deletes), not raw kernel speed.
+
+\begin{table}[t]\centering
+\caption{WarpIndex vs FAISS GPU 1.14.1, SIFT1M, same A100 and harness}\label{tab:faissgpu}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrr@{}}\toprule
+Setting & WarpIndex R / QPS & FAISS GPU R / QPS & Ratio \\\midrule
+exact & 1.000 / 5,690 & 1.000 / 29,487 & 5.2$\times$ \\
+IVF-Flat $\np=16$ & 0.819 / 53,272 & 0.826 / 412,789 & 7.7$\times$ \\
+IVF-Flat $\np=32$ & 0.915 / 42,555 & 0.918 / 250,843 & 5.9$\times$ \\
+IVF-Flat $\np=64$ & 0.966 / 27,411 & 0.967 / 140,774 & 5.1$\times$ \\
+IVF-PQ $m=32$, $\np=64$ & 0.721 / 25,619 & 0.724 / 160,975 & 6.3$\times$ \\\bottomrule
+\end{tabular}}
+\end{table}
+
+\IfGen{fig_faiss_gpu.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_faiss_gpu.pdf}\caption{SIFT1M recall--QPS for WarpIndex and FAISS GPU on the same A100.}\label{fig:faissgpu}\end{figure}}
+
+\subsection{Out-of-core search}
+Measured host-to-device bandwidth on the H100 nodes is 55.4\,GB/s from pinned and 10.6\,GB/s from pageable memory.
+Table~\ref{tab:stream} compares exact search on a resident index with streaming. From pinned RAM, streaming keeps
+81\% of resident throughput at 2M vectors and 93\% at 32M, moving about 21\,GB/s, while GPU memory stays fixed by
+the chunk size. Chunks of 256K--1M rows overlap best; 4M-row chunks lose throughput. The file tier (page cache
+dropped) is bound by storage read bandwidth (2.8\,GB/s at 32M).
+
+\begin{table}[t]\centering
+\caption{Out-of-core exact search, QPS (H100, $d=128$, $k=10$, batch 256)}\label{tab:stream}
+\begin{tabular}{@{}rrrr@{}}\toprule
+$n$ & resident & pinned RAM (best chunk) & file \\\midrule
+2M & 5,297 & 4,286 (81\%) & 290 \\
+8M & 1,363 & 1,210 (89\%) & 125 \\
+32M & 342 & 317 (93\%) & 41 \\\bottomrule
+\end{tabular}
+\end{table}
+
+\IfGen{fig_streaming.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_streaming.pdf}\caption{QPS vs.\ index size per memory tier (H100).}\label{fig:stream}\end{figure}}
+
+\subsection{List caching}\label{sec:eval-cache}
+\textbf{Trace-driven study.} We first replayed real probe traces from SIFT1M ($\np=16$, batches of 8 queries that
+each touch about 3\% of the lists) under list-level Zipf popularity, modelling transfer time from the measured
+55.4\,GB/s plus 10\,$\mu$s per transfer (Table~\ref{tab:trace}). With stable popularity a static hot set chosen from a
+warm-up trace is best (42\% less transfer time at 20\% capacity under Zipf 1.0); when popularity shifts, cost-aware
+GDSF is best (35\%) and the static set degrades. Belady's optimum saves 60--61\% at 20\% capacity, leaving large
+headroom for predictive admission. Prefetching the next-ranked lists changed nothing (within $\pm1\%$).
+
+\begin{table}[t]\centering
+\caption{Trace-driven list caching: hit rate / transfer time saved (SIFT1M traces, $\np=16$)}\label{tab:trace}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llrrrrr@{}}\toprule
+Stream & Cap. & LRU & LFU & static & GDSF & Belady \\\midrule
+Zipf 1.0 & 5\% & .11/11\% & .15/16\% & \textbf{.22/22\%} & .17/17\% & .25/26\% \\
+Zipf 1.0 & 20\% & .33/33\% & .39/40\% & \textbf{.42/42\%} & .39/40\% & .60/61\% \\
+Zipf 1.4 & 20\% & .59/59\% & .66/66\% & \textbf{.69/69\%} & .66/66\% & .77/77\% \\
+shifting & 20\% & .31/32\% & .28/29\% & .27/27\% & \textbf{.35/35\%} & .60/60\% \\\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Real GPU cache.} Table~\ref{tab:gpucache} and Fig.~\ref{fig:gpucache} measure the implemented cache on SIFT1M
+($\np=16$, Zipf 1.0). Every run returns IDs identical to the resident index. The hit-rate ordering of the trace study
+holds (static 0.37 at 20\% capacity vs 0.25 LRU and 0.26 GDSF), but the higher hit rate of static does not translate
+into higher QPS: pinned lists leave fewer evictable pages, so queries are processed in more, smaller chunks.
+Batched miss handling (one copy per list plus a GPU scatter) made the cache $3.1$--$3.6\times$ faster than the first,
+page-by-page version, which reached only 1,418 QPS at 5\% and 3,150 QPS at 40\% capacity: about 2.5\,GB/s effective,
+bounded by per-copy overhead. Even so, at 40\% of the memory the cache serves about 10\% of resident throughput. It
+makes indexes larger than the GPU usable without a CPU fallback; it does not make search faster.
+
+\begin{table}[t]\centering
+\caption{Real GPU list cache, hit rate / QPS (H100, SIFT1M, $\np=16$, Zipf 1.0)}\label{tab:gpucache}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrr@{}}\toprule
+Capacity (GPU MB) & LRU & GDSF & static \\\midrule
+5\% (40) & 0.098 / 5,065 & 0.111 / 5,080 & 0.198 / 4,665 \\
+20\% (117) & 0.253 / 7,161 & 0.262 / 7,297 & 0.369 / 7,154 \\
+40\% (219) & 0.424 / 9,730 & 0.435 / 9,937 & 0.515 / 9,873 \\
+all resident (526) & \multicolumn{3}{c}{1 / 98,257} \\\bottomrule
+\end{tabular}}
+\end{table}
+
+\IfGen{fig_gpu_cache.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_gpu_cache.pdf}\caption{Real GPU list cache on SIFT1M (H100): throughput and hit rate vs.\ capacity.}\label{fig:gpucache}\end{figure}}
+
+\subsection{Filtered search}
+Table~\ref{tab:filter} compares filtering strategies on SIFT1M ($\np=32$) and Fig.~\ref{fig:filter} plots recall
+against selectivity. Prefiltering inside the exact scan is exact at a cost independent of selectivity (about 9.6k
+QPS). Postfiltering is $6.3\times$ slower than prefiltering for a 0.1\%-selective label because it must retrieve
+14,424 candidates per query, and still leaves 7.5\% of queries with fewer than $k$ results. Plain prefiltered IVF is
+fast but reaches only 0.393 recall for the rare label: the probed lists hold few allowed vectors. Filter-aware probing
+raises this to 0.784 (0.9995 on the clustered synthetic set) at 53.5k QPS, $5.6\times$ exact prefiltering; for
+non-selective filters it leaves recall unchanged. Ranking more centroids per query costs about 30\% of IVF throughput.
+
+\begin{table}[t]\centering
+\caption{Filtered search on SIFT1M (H100; recall / QPS)}\label{tab:filter}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Filter (sel.) & prefilter flat & prefilter IVF & filter-aware IVF & postfilter flat \\\midrule
+rare (0.1\%) & 1.000 / 9,637 & 0.393 / 77,071 & 0.784 / 53,495 & 0.986 / 1,528 \\
+4 labels (6.3\%) & 1.000 / 9,581 & 0.820 / 77,434 & 0.820 / 54,786 & 0.987 / 8,880 \\
+32 labels (51\%) & 1.000 / 9,591 & 0.899 / 77,140 & 0.899 / 53,497 & 0.997 / 10,042 \\\bottomrule
+\end{tabular}}\\[2pt]
+\footnotesize Prefilter IVF from campaign 2; other columns from campaign 4.
+\end{table}
+
+\IfGen{fig_filter_aware.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_filter_aware.pdf}\caption{Recall vs.\ filter selectivity on SIFT1M (H100, $\np=32$).}\label{fig:filter}\end{figure}}
+
+\subsection{Adaptive probing}
+At equal mean probe counts the centroid-gap rule is not better than fixed probing on SIFT1M (15.9 adaptive probes:
+recall 0.793; fixed 16: 0.819), and throughput barely changes (78k to 82k QPS at a cap of 32) because the scan
+kernel still launches and pads all $\np$ slots per query. A useful version needs compaction of the probed slots per
+batch, and a learned termination rule~\cite{li2020adaptive}.
+
+\IfGen{fig_adaptive.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_adaptive.pdf}\caption{Adaptive vs.\ fixed probing on SIFT1M (H100).}\label{fig:adaptive}\end{figure}}
+
+\subsection{Multi-GPU}
+Exact search scales near-linearly (Table~\ref{tab:multigpu}): $3.44\times$ on four GPUs at 4M vectors and
+$3.94\times$ at 16M, where per-GPU work is larger relative to fixed costs. Sharded results equal single-GPU results
+exactly. For exact search, sharding and replication do the same total work and scale alike; sharding additionally
+divides the memory per GPU.
+
+\begin{table}[t]\centering
+\caption{Multi-GPU exact search, QPS}\label{tab:multigpu}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrr@{}}\toprule
+Workload & 1 GPU & 2 GPUs & 4 GPUs \\\midrule
+sharded, $n=4$M & 2,744 & 5,250 (1.91$\times$) & 9,435 (3.44$\times$) \\
+sharded, $n=16$M & 696 & 1,379 (1.98$\times$) & 2,738 (3.94$\times$) \\
+replicated, $n=16$M & 696 & 1,380 (1.98$\times$) & 2,741 (3.94$\times$) \\\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Correctness and service}
+All C++, CUDA and Python tests (9 CPU, 5 CUDA test programs, 190 Python tests) pass on H100 and A100 for the final
+code, and earlier versions passed on V100 and L40S. The REST service and the RAG demo ran end to end on a PACE GPU
+(create, add, filtered search, save, reload, metrics).
+
+\section{Discussion}\label{sec:discussion}
+\textbf{Fusion is not free.} Removing the score row looks like a pure win, but on H100 writing and re-reading it is
+cheap next to the occupancy the fused kernel gives up. Measuring both and choosing by batch size beat committing to
+either design.
+
+\textbf{GEMM and engineering depth matter.} Our kernels deliver a $10.3\times$ improvement over a naive baseline and
+agree with FAISS on recall everywhere, yet FAISS GPU is $5$--$8\times$ faster. Closing that gap would start with
+GEMM-based scoring and a fused, warp-level list scan with in-register selection.
+
+\textbf{Capacity is not speed.} Both the trace study and the real cache show that skew can be exploited, but
+PCIe-backed lists are an order of magnitude slower than resident ones. The cache's value is graceful degradation
+when the index outgrows the GPU, and Belady's gap suggests predictive admission is the next lever.
+
+\textbf{Filters need index awareness.} Evaluating predicates in the scan makes filtering exact and cheap, but IVF
+recall under selective filters depends on \emph{which} lists are probed. A per-list label histogram is a small
+structure that doubles recall for rare labels.
+
+\textbf{Tests find design bugs.} An equality test between the GPU cache and the resident index exposed the fixed-slot
+design's failure under skewed list sizes before any benchmark ran, and cross-checking recall against FAISS validated
+the IVF and PQ code independently.
+
+\section{Related work}\label{sec:related}
+\textbf{GPU ANN.} FAISS~\cite{johnson2019faiss} introduced GPU IVF and PQ with warp-level $k$-selection and remains
+the reference implementation. Graph-based GPU methods (SONG~\cite{zhao2020song}, GGNN~\cite{groh2022ggnn},
+CAGRA~\cite{ootomo2024cagra}) reach higher recall per unit of work than IVF on many datasets; HNSW~\cite{malkov2020hnsw}
+is the dominant CPU graph index. WarpIndex stays with IVF because list-structured data maps naturally onto streaming,
+caching and per-list filter statistics.
+
+\textbf{Beyond device memory.} DiskANN~\cite{subramanya2019diskann} and SPANN~\cite{chen2021spann} serve billion-scale
+indexes from SSD with a small in-memory component. Our streaming and cache tiers address the GPU/host boundary
+rather than host/SSD, with the same goal of keeping hot data close to compute.
+
+\textbf{Quantization.} PQ~\cite{jegou2011pq}, re-ranking~\cite{jegou2011searching}, OPQ~\cite{ge2014opq} and
+anisotropic quantization (ScaNN~\cite{guo2020scann}) trade accuracy for memory; our GIST results show why learned
+rotations matter at high dimension.
+
+\textbf{Filtering and systems.} Filtered-DiskANN~\cite{gollapudi2023filtered} builds label awareness into a graph
+index; Milvus~\cite{wang2021milvus} is a vector database that combines attribute filtering with ANN indexes. Learned
+adaptive termination~\cite{li2020adaptive} motivates our (negative) probing study.
+
+\section{Limitations and threats to validity}\label{sec:limits}
+Experiments ran on a shared cluster, one job per node type, without repeated campaigns; differences of a few percent
+are within run-to-run variation (e.g.\ the batch-128 entries of Table~\ref{tab:batch}). The FAISS GPU comparison is on
+an A100 only, because the pip wheel has no H100 kernels; WarpIndex itself is slower on that A100 than on the H100.
+Caching was evaluated with synthetic Zipf popularity over real probe traces, and the trace study models transfer
+times. Datasets are at most $\sim10^6$ vectors except the synthetic streaming and multi-GPU sets. Filtering uses 64
+labels per index. The per-list label histogram assumes labels are known at insert time.
 
 \section{Conclusion}
-Tiled scoring with multi-pass bitonic selection gives most of the exact-search speed-up; IVF-Flat with FP16 lists is
-the best recall/throughput/memory trade-off measured, and IVF-PQ is the memory-bound option once re-ranking moves to
-the GPU. Out-of-core streaming makes indexes larger than GPU memory practical at a small throughput cost when vectors
-sit in pinned RAM. Filter-aware probing and GPU re-ranking close most of the recall gaps found in the first
-evaluation. The largest remaining gap is raw kernel speed against FAISS GPU (GEMM-based exact scoring, list-scan and
-$k$-selection). Other headroom: compacted adaptive probing, learned list caching (Belady gap), OPQ or larger $m$
-for high-dimensional PQ, and graph indexes for very selective filters.
+WarpIndex shows that a GPU vector search engine can handle indexes larger than device memory, skewed query streams
+and attribute filters while staying exact where it claims to be: streaming keeps 93\% of resident throughput from pinned
+memory, the paged cache returns results identical to a resident index, in-scan prefiltering is exact at
+selectivity-independent cost, filter-aware probing doubles recall for rare labels and GPU re-ranking lifts IVF-PQ
+recall to 0.968 at $3.1\times$ the speed of host re-ranking. It also shows the limits of a from-scratch kernel stack:
+a fused kernel and adaptive probing did not pay off, the list cache extends capacity rather than speed, and FAISS GPU
+remains $5$--$8\times$ faster. The most promising next steps are GEMM-based scoring and a fused list scan,
+predictive cache admission (the Belady gap), compacted adaptive probing, OPQ for high-dimensional PQ, and graph
+indexes for very selective filters.
+
+\section*{Acknowledgments}
+Experiments used the PACE ICE cluster at the Georgia Institute of Technology.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}
