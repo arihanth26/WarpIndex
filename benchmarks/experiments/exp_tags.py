@@ -253,6 +253,8 @@ def main(argv=None):
         if a.device.startswith("cuda") and not cuda_available():
             a.device = "cpu"
     modes: List[str] = a.mode.split(",") if a.dataset == "synthetic" else ["-"]
+    if a.quick:
+        modes = modes[:1]  # one output file per quick run (CI contract)
     for mode in modes:
         a.mode_one = mode
         tag = a.dataset if a.dataset != "synthetic" else f"synthetic-{mode}-{a.base if not a.quick else 'quick'}"
