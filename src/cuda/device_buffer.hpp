@@ -225,4 +225,17 @@ class CudaEvent {
   cudaEvent_t event_ = nullptr;
 };
 
+/// Grow-only reuse of a scratch buffer kept by an index across searches: returns
+/// `cached`, reallocated (old memory freed first) only when it holds fewer than
+/// `count` elements. Avoids a cudaMalloc/cudaFree pair per search; cudaFree
+/// synchronises the device, which dominated small-batch latency.
+template <typename T>
+DeviceBuffer<T>& reuse_buffer(DeviceBuffer<T>& cached, std::size_t count, int device) {
+  if (cached.size() < count) {
+    cached = DeviceBuffer<T>();
+    cached = DeviceBuffer<T>(count, device);
+  }
+  return cached;
+}
+
 }  // namespace warpindex::cuda

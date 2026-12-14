@@ -448,6 +448,41 @@ WI_TEST(gpu_ivf_inscan_select_equals_two_pass) {
   WI_CHECK(r1.ids == r2.ids);
 }
 
+WI_TEST(gpu_pruned_select_equals_unpruned) {
+  require_gpu();
+  Data D;  // 20000 rows = 10 chunks of 2048
+  // Many exact ties: rows repeat every 97, so equal scores cross chunk borders.
+  std::vector<float> xt(D.x.size());
+  for (std::size_t i = 0; i < D.n; ++i) {
+    for (std::size_t j = 0; j < D.d; ++j) xt[i * D.d + j] = D.x[(i % 97) * D.d + j];
+  }
+  // 300 queries so the tile has many rows (pruning interleaves chunks across them).
+  const std::vector<float> qs = wi::random_matrix(300, D.d, 13);
+  for (Metric m : {Metric::kL2, Metric::kInnerProduct, Metric::kCosine}) {
+    for (const std::vector<float>* xs : {&D.x, &xt}) {
+      IndexConfig ca = cfg(D.d, m, Device::cuda(0)), cb = ca;
+      ca.topk_algorithm = TopKAlgorithm::kAuto;     // pruned for k > 64 / small batches
+      cb.topk_algorithm = TopKAlgorithm::kBitonic;  // unpruned
+      auto a = make_flat_index(ca), b = make_flat_index(cb);
+      a->add_with_ids(wi::view(*xs, D.d), IdView{D.ids.data(), D.n});
+      b->add_with_ids(wi::view(*xs, D.d), IdView{D.ids.data(), D.n});
+      a->set_labels(IdView{D.ids.data(), D.n}, D.labels.data());
+      b->set_labels(IdView{D.ids.data(), D.n}, D.labels.data());
+      for (std::uint64_t mask : {kAllLabels, std::uint64_t{0b100}}) {
+        for (std::int64_t k : {1, 10, 65, 100, 512}) {
+          for (std::size_t nq : {std::size_t{1}, std::size_t{17}, std::size_t{300}}) {
+            const MatrixView qv{qs.data(), nq, D.d};
+            const auto ra = a->search(qv, wi::sp(k, 0, mask));
+            const auto rb = b->search(qv, wi::sp(k, 0, mask));
+            WI_CHECK(ra.ids == rb.ids);
+            WI_CHECK(ra.scores == rb.scores);
+          }
+        }
+      }
+    }
+  }
+}
+
 int main(int argc, char** argv) {
   return wi::run_all(argc, argv);
 }

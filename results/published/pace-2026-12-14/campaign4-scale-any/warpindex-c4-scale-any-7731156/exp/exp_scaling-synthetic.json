@@ -1,0 +1,172 @@
+{
+ "experiment": "exp_scaling",
+ "tag": "exp_scaling-synthetic",
+ "args": {
+  "out": "/home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-scale-any-7731156/exp",
+  "device": "cuda:0",
+  "dataset": "synthetic",
+  "n": 16000000,
+  "d": 128,
+  "nq": 2000,
+  "k": 10,
+  "batch": 256,
+  "reps": 3,
+  "quick": false
+ },
+ "git_commit": "509c9b9474fc5009d2c0e2e97ab32ab3b15154da",
+ "git_dirty": false,
+ "hardware": {
+  "hostname": "atl1-1-03-004-27-0.pace.gatech.edu",
+  "cpu": "INTEL(R) XEON(R) GOLD 6548Y+",
+  "logical_cpus": 64,
+  "slurm_cpus_per_task": "16",
+  "ram_bytes": 810723311616,
+  "gpu": "NVIDIA L40S, NVIDIA L40S, NVIDIA L40S, NVIDIA L40S",
+  "gpus": [
+   {
+    "index": 0,
+    "name": "NVIDIA L40S",
+    "memory_total_mib": 46068,
+    "memory_free_mib": 45540,
+    "driver": "615.71.09",
+    "compute_capability": "8.9"
+   },
+   {
+    "index": 1,
+    "name": "NVIDIA L40S",
+    "memory_total_mib": 46068,
+    "memory_free_mib": 45540,
+    "driver": "615.71.09",
+    "compute_capability": "8.9"
+   },
+   {
+    "index": 2,
+    "name": "NVIDIA L40S",
+    "memory_total_mib": 46068,
+    "memory_free_mib": 45540,
+    "driver": "615.71.09",
+    "compute_capability": "8.9"
+   },
+   {
+    "index": 3,
+    "name": "NVIDIA L40S",
+    "memory_total_mib": 46068,
+    "memory_free_mib": 45540,
+    "driver": "615.71.09",
+    "compute_capability": "8.9"
+   }
+  ],
+  "cuda_visible_devices": "0,1,2,3"
+ },
+ "software": {
+  "python": "3.11.9",
+  "numpy": "2.4.6",
+  "platform": "Linux-5.14.0-687.64.1.el9_8.x86_64-x86_64-with-glibc2.34",
+  "nvcc": "Build cuda_12.6.r12.6/compiler.34714021_0",
+  "warpindex": "0.1.0",
+  "warpindex_cuda": true,
+  "faiss": "1.14.1",
+  "slurm_job_id": "7731156",
+  "warpindex_native": true
+ },
+ "started": 1797226554.1135232,
+ "records": [
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 1,
+   "mode": "shard",
+   "method": "shard",
+   "params": "G=1",
+   "qps": 670.2839607095646,
+   "latency_p50_ms": 1528.2363530714065,
+   "latency_p99_ms": 1536.5409315610304,
+   "merge_ms": -1.0,
+   "batch_ms": 1528.2363530714065,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 1,
+   "mode": "replicate",
+   "method": "replicate",
+   "params": "G=1",
+   "qps": 663.8324319041544,
+   "latency_p50_ms": 1541.5044836699963,
+   "latency_p99_ms": 1549.0696120169014,
+   "merge_ms": 0.0,
+   "batch_ms": 1541.5044836699963,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 2,
+   "mode": "shard",
+   "method": "shard",
+   "params": "G=2",
+   "qps": 1311.6390811204587,
+   "latency_p50_ms": 780.3968957159668,
+   "latency_p99_ms": 783.1692435219884,
+   "merge_ms": 0.159526,
+   "batch_ms": 780.3968957159668,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 2,
+   "mode": "replicate",
+   "method": "replicate",
+   "params": "G=2",
+   "qps": 1311.0772353584255,
+   "latency_p50_ms": 781.3034385908395,
+   "latency_p99_ms": 783.6621116474271,
+   "merge_ms": 0.0,
+   "batch_ms": 781.3034385908395,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 4,
+   "mode": "shard",
+   "method": "shard",
+   "params": "G=4",
+   "qps": 2610.7276717135437,
+   "latency_p50_ms": 392.3650316428393,
+   "latency_p99_ms": 394.32366429362446,
+   "merge_ms": 0.401637,
+   "batch_ms": 392.3650316428393,
+   "status": "ok"
+  },
+  {
+   "n": 16000000,
+   "d": 128,
+   "k": 10,
+   "batch": 1024,
+   "gpus": 4,
+   "mode": "replicate",
+   "method": "replicate",
+   "params": "G=4",
+   "qps": 2618.6525192768518,
+   "latency_p50_ms": 391.2648174446076,
+   "latency_p99_ms": 392.97002071514726,
+   "merge_ms": 0.0,
+   "batch_ms": 391.2648174446076,
+   "status": "ok"
+  }
+ ],
+ "finished": 1797226700.460875
+}

@@ -1,0 +1,60 @@
+Internal ctest changing into directory: /home/hice1/mjadhav6/scratch/WarpIndex-c5/build/c5-sm80
+Test project /home/hice1/mjadhav6/scratch/WarpIndex-c5/build/c5-sm80
+    Start 10: test_cuda_device_buffer
+1/5 Test #10: test_cuda_device_buffer ..........   Passed    0.45 sec
+    Start 11: test_cuda_flat_index
+2/5 Test #11: test_cuda_flat_index .............   Passed    0.85 sec
+    Start 12: test_cuda_sharded
+3/5 Test #12: test_cuda_sharded ................   Passed    0.46 sec
+    Start 13: test_cuda_ivf
+4/5 Test #13: test_cuda_ivf ....................   Passed    1.36 sec
+    Start 14: test_cuda_phases
+5/5 Test #14: test_cuda_phases .................***Failed    9.83 sec
+[ PASS ] gpu_flat_filters_and_deletes
+fp16 recall vs fp32 (metric 0): 1.0000
+fp16 recall vs fp32 (metric 2): 1.0000
+[ PASS ] gpu_ivf_filters_adaptive_fp16
+gpu ivf-pq metric 0: recall 0.550, reranked 0.925
+gpu ivf-pq metric 2: recall 0.502, reranked 0.883
+gpu ivf-pq metric 1: recall 0.561, reranked 0.923
+[ PASS ] gpu_ivf_pq_matches_cpu_quality
+[ PASS ] streaming_equals_resident
+pinned H2D bandwidth: 24.96 GB/s
+[ PASS ] replication_and_persistence_on_gpu
+cache lru frac 0.4: slots 181 hits 743 misses 1245 chunks 134 bytes 83338464
+cache lru frac 0.7: slots 318 hits 844 misses 463 chunks 39 bytes 25656972
+cache gdsf frac 0.4: slots 181 hits 811 misses 1177 chunks 134 bytes 81398856
+cache gdsf frac 0.7: slots 318 hits 874 misses 433 chunks 39 bytes 25237344
+cache static frac 0.4: slots 181 hits 762 misses 1255 chunks 144 bytes 84389448
+cache static frac 0.7: slots 318 hits 935 misses 500 chunks 49 bytes 25961628
+cache lru frac 0.4: slots 176 hits 751 misses 1258 chunks 106 bytes 80494864
+cache lru frac 0.7: slots 308 hits 951 misses 514 chunks 40 bytes 35034280
+cache gdsf frac 0.4: slots 176 hits 861 misses 1148 chunks 106 bytes 80043616
+cache gdsf frac 0.7: slots 308 hits 992 misses 473 chunks 40 bytes 34453016
+cache static frac 0.4: slots 176 hits 770 misses 1249 chunks 107 bytes 81360368
+cache static frac 0.7: slots 308 hits 1120 misses 556 chunks 57 bytes 38990248
+[ PASS ] gpu_list_cache_equals_resident
+filter-aware overlap (mask 1): 1.0000
+filter-aware overlap (mask 18): 1.0000
+[ PASS ] gpu_filter_aware_ivf_matches_cpu
+gpu vs host rerank overlap (metric 0): 1.0000
+gpu vs host rerank overlap (metric 2): 0.9900
+gpu vs host rerank overlap (metric 1): 1.0000
+[ PASS ] gpu_rerank_matches_host_rerank
+[ FAIL ] gpu_gemm_flat_matches_cpu
+         unexpected exception: invalid distance_kernel
+[ PASS ] gpu_ivf_inscan_select_equals_two_pass
+
+9 passed, 1 failed, 0 skipped
+
+
+80% tests passed, 1 tests failed out of 5
+
+Label Time Summary:
+cuda    =  12.95 sec*proc (5 tests)
+
+Total Test time (real) =  12.96 sec
+
+The following tests FAILED:
+	 14 - test_cuda_phases (Failed)                         cuda
+Errors while running CTest

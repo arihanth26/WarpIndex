@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <mutex>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -73,6 +74,29 @@ void check_blas(cublasStatus_t st, const char* what) {
 }
 
 struct GpuFlatIndex::Impl {
+  // Search scratch kept across calls (grow-only, see reuse_buffer); searches
+  // hold ws_mutex, so concurrent searches on one index serialise (they share
+  // one stream anyway).
+  struct Workspace {
+    DeviceBuffer<float> d_queries;
+    DeviceBuffer<float> d_qnorms;
+    DeviceBuffer<float> d_dot;
+    DeviceBuffer<float> d_scores;
+    DeviceBuffer<float> d_out_scores;
+    DeviceBuffer<idx_t> d_out_ids;
+    DeviceBuffer<float> d_sorted;
+    DeviceBuffer<std::int32_t> d_ranks_in;
+    DeviceBuffer<std::int32_t> d_ranks_out;
+    DeviceBuffer<int> d_offsets;
+    DeviceBuffer<unsigned char> d_temp;
+    DeviceBuffer<float> d_cand_keys_a;
+    DeviceBuffer<float> d_cand_keys_b;
+    DeviceBuffer<std::int32_t> d_cand_ranks_a;
+    DeviceBuffer<std::int32_t> d_cand_ranks_b;
+    DeviceBuffer<std::uint32_t> d_thr;  // per-query bounds for pruned selection
+  } ws;
+  std::mutex ws_mutex;
+
   explicit Impl(const IndexConfig& c) : config(c), dev(c.device.ordinal), stream(c.device.ordinal) {
     launch.block_size = c.cuda_block_size;
   }
@@ -360,6 +384,7 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
   ::warpindex::detail::validate_k(params.k);
   ::warpindex::detail::validate_matrix(queries, dimension(), "queries");
   Impl& im = *impl_;
+  std::lock_guard<std::mutex> ws_lock(im.ws_mutex);
   const Metric metric = im.config.metric;
   const std::size_t nq = queries.rows;
   const std::size_t k = static_cast<std::size_t>(params.k);
@@ -384,10 +409,11 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
   const std::size_t tile = im.plan_tile(nq, k, path);
 
   // Workspace sized for the largest tile; freed when this call returns.
-  DeviceBuffer<float> d_queries(tile * d, im.dev);
+  DeviceBuffer<float>& d_queries = reuse_buffer(im.ws.d_queries, tile * d, im.dev);
   const bool gemm = im.gemm() && path != Impl::Path::kFused;
-  DeviceBuffer<float> d_qnorms(im.cosine() || (gemm && metric == Metric::kL2) ? tile : 0, im.dev);
-  DeviceBuffer<float> d_dot(gemm && !im.rank_identity ? tile * n : 0, im.dev);
+  DeviceBuffer<float>& d_qnorms =
+      reuse_buffer(im.ws.d_qnorms, im.cosine() || (gemm && metric == Metric::kL2) ? tile : 0, im.dev);
+  DeviceBuffer<float>& d_dot = reuse_buffer(im.ws.d_dot, gemm && !im.rank_identity ? tile * n : 0, im.dev);
   if (gemm && metric == Metric::kL2 && im.gemm_norms_dirty) {
     im.gemm_norms = DeviceBuffer<float>(n, im.dev);
     launch_row_norms(im.base.data(), static_cast<std::int64_t>(n), static_cast<std::int64_t>(d),
@@ -396,23 +422,26 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
   }
   const bool bitonic = path != Impl::Path::kSort;  // bitonic or fused
   const bool fused = path == Impl::Path::kFused;
-  DeviceBuffer<float> d_scores(fused ? 0 : tile * n, im.dev);
-  DeviceBuffer<float> d_out_scores(tile * k, im.dev);
-  DeviceBuffer<idx_t> d_out_ids(tile * k, im.dev);
+  DeviceBuffer<float>& d_scores = reuse_buffer(im.ws.d_scores, fused ? 0 : tile * n, im.dev);
+  DeviceBuffer<float>& d_out_scores = reuse_buffer(im.ws.d_out_scores, tile * k, im.dev);
+  DeviceBuffer<idx_t>& d_out_ids = reuse_buffer(im.ws.d_out_ids, tile * k, im.dev);
   // Sort path (Phase 0): sorted copy, ranks in/out, segment offsets, CUB temp.
-  DeviceBuffer<float> d_sorted(bitonic ? 0 : tile * n, im.dev);
-  DeviceBuffer<std::int32_t> d_ranks_in(bitonic ? 0 : tile * n, im.dev);
-  DeviceBuffer<std::int32_t> d_ranks_out(bitonic ? 0 : tile * n, im.dev);
-  DeviceBuffer<int> d_offsets(bitonic ? 0 : tile + 1, im.dev);
+  DeviceBuffer<float>& d_sorted = reuse_buffer(im.ws.d_sorted, bitonic ? 0 : tile * n, im.dev);
+  DeviceBuffer<std::int32_t>& d_ranks_in = reuse_buffer(im.ws.d_ranks_in, bitonic ? 0 : tile * n, im.dev);
+  DeviceBuffer<std::int32_t>& d_ranks_out = reuse_buffer(im.ws.d_ranks_out, bitonic ? 0 : tile * n, im.dev);
+  DeviceBuffer<int>& d_offsets = reuse_buffer(im.ws.d_offsets, bitonic ? 0 : tile + 1, im.dev);
   const std::size_t temp_bytes =
       bitonic ? 0 : topk_temp_bytes(metric, static_cast<std::int64_t>(tile), static_cast<std::int64_t>(n), s);
-  DeviceBuffer<unsigned char> d_temp(bitonic ? 0 : std::max<std::size_t>(temp_bytes, 1), im.dev);
+  DeviceBuffer<unsigned char>& d_temp =
+      reuse_buffer(im.ws.d_temp, bitonic ? 0 : std::max<std::size_t>(temp_bytes, 1), im.dev);
   // Bitonic path (Phase 1 step 2): two ping-pong candidate buffers.
   const std::size_t cand = bitonic ? tile * static_cast<std::size_t>(bitonic_candidates(
                                                 static_cast<std::int64_t>(n), static_cast<std::int64_t>(k)))
                                    : 0;
-  DeviceBuffer<float> d_cand_keys_a(cand, im.dev), d_cand_keys_b(cand, im.dev);
-  DeviceBuffer<std::int32_t> d_cand_ranks_a(cand, im.dev), d_cand_ranks_b(cand, im.dev);
+  DeviceBuffer<float>& d_cand_keys_a = reuse_buffer(im.ws.d_cand_keys_a, cand, im.dev);
+  DeviceBuffer<float>& d_cand_keys_b = reuse_buffer(im.ws.d_cand_keys_b, cand, im.dev);
+  DeviceBuffer<std::int32_t>& d_cand_ranks_a = reuse_buffer(im.ws.d_cand_ranks_a, cand, im.dev);
+  DeviceBuffer<std::int32_t>& d_cand_ranks_b = reuse_buffer(im.ws.d_cand_ranks_b, cand, im.dev);
 
   const bool timed = params.collect_timings;
   CudaEvent e0, e1, e2, e3, e4;
@@ -482,10 +511,15 @@ SearchResult GpuFlatIndex::search(MatrixView queries, const SearchParams& params
                                 d_cand_keys_b.data(), d_cand_ranks_b.data(), d_out_scores.data(),
                                 d_out_ids.data(), s);
     } else if (bitonic) {
+      // Pruned selection unless "bitonic" was requested explicitly (the
+      // pre-Phase-11 path, kept for comparison); both give identical results.
+      std::uint32_t* thr = im.config.topk_algorithm == TopKAlgorithm::kBitonic
+                               ? nullptr
+                               : reuse_buffer(im.ws.d_thr, tile, im.dev).data();
       topk_select_bitonic(metric, d_scores.data(), static_cast<std::int64_t>(rows),
                           static_cast<std::int64_t>(n), static_cast<std::int64_t>(k), im.ids_by_rank.data(),
                           d_cand_keys_a.data(), d_cand_ranks_a.data(), d_cand_keys_b.data(),
-                          d_cand_ranks_b.data(), d_out_scores.data(), d_out_ids.data(), s);
+                          d_cand_ranks_b.data(), d_out_scores.data(), d_out_ids.data(), s, thr);
     } else {
       TopKWorkspace ws;
       ws.keys_out = d_sorted.data();

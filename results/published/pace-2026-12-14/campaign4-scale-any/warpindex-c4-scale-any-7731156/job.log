@@ -1,0 +1,6 @@
+[05:35:22] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-scale-any-7731156/environment
+[05:35:22] BEGIN build: /home/hice1/mjadhav6/scratch/WarpIndex-c2/scripts/pace/build_cuda.sh
+[05:35:48] END build: exit 0
+[05:35:48] BEGIN 1_exp_scaling: python -m benchmarks.experiments.exp_scaling --out /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-scale-any-7731156/exp --device cuda:0 --n 16000000
+[05:38:22] END 1_exp_scaling: exit 0
+[05:38:22] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c2/results/pace/warpindex-c4-scale-any-7731156/exp)

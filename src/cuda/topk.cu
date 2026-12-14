@@ -194,6 +194,102 @@ __global__ void __launch_bounds__(kSelectThreads)
   }
 }
 
+// ---- Phase 11: first pass with a per-query running bound -------------------
+// Floats map to unsigned ints with the same order, so atomicMin/atomicMax can
+// keep the best bound published by any chunk of a query.
+__device__ __forceinline__ std::uint32_t ordered_bits(float f) {
+  const std::uint32_t b = __float_as_uint(f);
+  return (b & 0x80000000u) != 0u ? ~b : (b | 0x80000000u);
+}
+__device__ __forceinline__ float from_ordered_bits(std::uint32_t u) {
+  return __uint_as_float((u & 0x80000000u) != 0u ? (u & 0x7fffffffu) : ~u);
+}
+
+template <bool Higher>
+__global__ void init_thresholds_kernel(std::uint32_t* thr, std::int64_t nq) {
+  const std::int64_t i = static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < nq)
+    thr[i] = ordered_bits(Higher ? -std::numeric_limits<float>::infinity()
+                                 : std::numeric_limits<float>::infinity());  // bounds check above
+}
+
+// Linear grid: block b handles chunk b / nq of query b % nq, so the first wave
+// covers every query and bounds tighten for all of them early.
+template <bool Higher>
+__global__ void __launch_bounds__(kSelectThreads)
+    chunk_topk_pruned_kernel(const float* __restrict__ keys_in, std::int64_t seg_len, std::int64_t in_stride,
+                             std::int64_t nq, int k, int kp, std::uint32_t* thr, float* __restrict__ keys_out,
+                             std::int32_t* __restrict__ ranks_out, std::int64_t out_stride) {
+  __shared__ float sk[kChunk];
+  __shared__ std::int32_t sr[kChunk];
+  __shared__ int count;
+  const std::int64_t b = blockIdx.x;
+  const std::int64_t q = b % nq, chunk = b / nq;
+  const std::int64_t base = chunk * kChunk;
+  const float sentinel =
+      Higher ? -std::numeric_limits<float>::infinity() : std::numeric_limits<float>::infinity();
+  if (threadIdx.x == 0) count = 0;
+  __syncthreads();
+  const float bound = from_ordered_bits(thr[q]);
+  // Keep scores not strictly worse than the bound (ties may still be needed).
+  for (int i = threadIdx.x; i < kChunk; i += blockDim.x) {
+    const std::int64_t idx = base + i;
+    if (idx < seg_len) {  // bounds check: last chunk may be partial
+      const float v = keys_in[q * in_stride + idx];
+      if (Higher ? v >= bound : v <= bound) {
+        const int pos = atomicAdd(&count, 1);
+        sk[pos] = v;
+        sr[pos] = static_cast<std::int32_t>(idx);
+      }
+    }
+  }
+  __syncthreads();
+  const int cnt = count;
+  int n = 1;
+  while (n < cnt || n < kp) n <<= 1;
+  for (int i = cnt + threadIdx.x; i < n; i += blockDim.x) {
+    sk[i] = sentinel;
+    sr[i] = kNoRank;
+  }
+  if (cnt > 1) {
+    for (int size = 2; size <= n; size <<= 1) {
+      for (int stride = size >> 1; stride > 0; stride >>= 1) {
+        __syncthreads();
+        for (int t = threadIdx.x; t < n / 2; t += blockDim.x) {
+          const int lo = 2 * stride * (t / stride) + (t % stride);
+          const int hi = lo + stride;
+          const float a = sk[lo], c = sk[hi];
+          const std::int32_t ra = sr[lo], rc = sr[hi];
+          const bool ascending = (lo & size) == 0;
+          const bool swap =
+              ascending ? ranks_before<Higher>(c, rc, a, ra) : ranks_before<Higher>(a, ra, c, rc);
+          if (swap) {
+            sk[lo] = c;
+            sk[hi] = a;
+            sr[lo] = rc;
+            sr[hi] = ra;
+          }
+        }
+      }
+    }
+  }
+  __syncthreads();
+  // The k-th best score of this chunk bounds the k-th best of the whole row.
+  if (threadIdx.x == 0 && cnt >= k) {
+    const std::uint32_t u = ordered_bits(sk[k - 1]);
+    if (Higher) {
+      atomicMax(thr + q, u);
+    } else {
+      atomicMin(thr + q, u);
+    }
+  }
+  for (int i = threadIdx.x; i < kp; i += blockDim.x) {
+    const std::int64_t o = q * out_stride + chunk * kp + i;
+    keys_out[o] = sk[i];
+    ranks_out[o] = sr[i];
+  }
+}
+
 // One thread per output slot (q, j): rank -> ID, sentinel -> padding.
 __global__ void gather_selected_kernel(const float* __restrict__ keys, const std::int32_t* __restrict__ ranks,
                                        std::int64_t stride, const idx_t* __restrict__ ids_by_rank,
@@ -259,9 +355,36 @@ void bitonic_reduce_and_gather(Metric metric, const float* in_keys, const std::i
 
 void topk_select_bitonic(Metric metric, const float* scores, std::int64_t nq, std::int64_t n, std::int64_t k,
                          const idx_t* ids_by_rank, float* keys_a, std::int32_t* ranks_a, float* keys_b,
-                         std::int32_t* ranks_b, float* out_scores, idx_t* out_ids, cudaStream_t stream) {
-  bitonic_reduce_and_gather(metric, scores, nullptr, n, n, nq, k, ids_by_rank, keys_a, ranks_a, keys_b,
-                            ranks_b, out_scores, out_ids, stream);
+                         std::int32_t* ranks_b, float* out_scores, idx_t* out_ids, cudaStream_t stream,
+                         std::uint32_t* thresholds) {
+  const std::int64_t chunks = (n + kBitonicChunk - 1) / kBitonicChunk;
+  if (thresholds == nullptr || nq == 0 || k == 0 || chunks < 2 ||
+      chunks * nq > std::numeric_limits<int>::max()) {
+    bitonic_reduce_and_gather(metric, scores, nullptr, n, n, nq, k, ids_by_rank, keys_a, ranks_a, keys_b,
+                              ranks_b, out_scores, out_ids, stream);
+    return;
+  }
+  if (!bitonic_topk_supported(k)) throw InvalidArgument("bitonic select: k must be in [1, 512]");
+  if (nq > 65535) throw InvalidArgument("bitonic select: nq tile must be <= 65535");
+  const std::int64_t kp = bitonic_kp(k);
+  const std::int64_t stride = bitonic_candidates(n, k);
+  const unsigned init_blocks = static_cast<unsigned>((nq + 255) / 256);
+  const unsigned blocks = static_cast<unsigned>(chunks * nq);
+  if (higher_is_better(metric)) {
+    init_thresholds_kernel<true><<<init_blocks, 256, 0, stream>>>(thresholds, nq);
+    WARPINDEX_CUDA_CHECK_LAUNCH();
+    chunk_topk_pruned_kernel<true><<<blocks, kSelectThreads, 0, stream>>>(
+        scores, n, n, nq, static_cast<int>(k), static_cast<int>(kp), thresholds, keys_a, ranks_a, stride);
+  } else {
+    init_thresholds_kernel<false><<<init_blocks, 256, 0, stream>>>(thresholds, nq);
+    WARPINDEX_CUDA_CHECK_LAUNCH();
+    chunk_topk_pruned_kernel<false><<<blocks, kSelectThreads, 0, stream>>>(
+        scores, n, n, nq, static_cast<int>(k), static_cast<int>(kp), thresholds, keys_a, ranks_a, stride);
+  }
+  WARPINDEX_CUDA_CHECK_LAUNCH();
+  // Remaining passes are the usual chunk merges over chunks * kp candidates.
+  bitonic_reduce_and_gather(metric, keys_a, ranks_a, stride, chunks * kp, nq, k, ids_by_rank, keys_a, ranks_a,
+                            keys_b, ranks_b, out_scores, out_ids, stream);
 }
 
 }  // namespace warpindex::cuda

@@ -1,0 +1,51 @@
+-- WarpIndex: CUDA 12.6.68, architectures: 80
+CMake Warning (dev) at tests/CMakeLists.txt:36 (find_package):
+  Policy CMP0144 is not set: find_package uses upper-case <PACKAGENAME>_ROOT
+  variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+
+  Environment variable PYTHON_ROOT is set to:
+
+    /usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-11.3.1/python-3.11.9-3hh2x6apwv7ofr5ymaux56q7df3a6e22
+
+  For compatibility, find_package is ignoring the variable, but code in a
+  .cmake module might still use it.
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+CMake Warning (dev) at src/bindings/CMakeLists.txt:10 (find_package):
+  Policy CMP0144 is not set: find_package uses upper-case <PACKAGENAME>_ROOT
+  variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+
+  Environment variable PYTHON_ROOT is set to:
+
+    /usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-11.3.1/python-3.11.9-3hh2x6apwv7ofr5ymaux56q7df3a6e22
+
+  For compatibility, find_package is ignoring the variable, but code in a
+  .cmake module might still use it.
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+-- WarpIndex 0.1.0: CUDA=ON tests=ON python=ON benchmarks=ON
+-- Configuring done (3.0s)
+-- Generating done (0.3s)
+-- Build files have been written to: /home/hice1/mjadhav6/scratch/WarpIndex-c5/build/c5-sm80
+[1/19] Building CXX object CMakeFiles/warpindex_core.dir/src/index/types.cpp.o
+[2/19] Linking CXX static library libwarpindex_core.a
+[3/19] Linking CXX executable tests/test_distances
+[4/19] Linking CXX executable tests/test_cpu_flat_index
+[5/19] Linking CXX executable tests/test_sharded
+[6/19] Linking CXX executable tests/warpindex_example_quickstart
+[7/19] Linking CXX executable tests/test_ivf_pq
+[8/19] Linking CXX executable tests/test_filters_persistence
+[9/19] Linking CXX executable tests/test_ivf
+[10/19] Linking CXX executable tests/test_cuda_device_buffer
+[11/19] Linking CXX executable tests/warpindex_reference_cli
+[12/19] Linking CXX executable tests/test_cuda_flat_index
+[13/19] Linking CXX executable tests/test_cuda_phases
+[14/19] Linking CXX executable tests/test_cuda_sharded
+[15/19] Linking CXX executable tests/test_cuda_ivf
+[16/19] Linking CXX executable benchmarks/warpindex_flat_bench
+[17/19] Building CXX object tests/CMakeFiles/test_api.dir/cpp/test_api.cpp.o
+[18/19] Linking CXX executable tests/test_api
+[19/19] Linking CXX shared module python_ext/_warpindex.cpython-311-x86_64-linux-gnu.so
+Build complete: /home/hice1/mjadhav6/scratch/WarpIndex-c5/build/c5-sm80 (CUDA arch 80)

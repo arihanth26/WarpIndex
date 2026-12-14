@@ -249,6 +249,49 @@ FAISS lacks (out-of-core streaming, list caching, in-scan label filtering with
 filter-aware probing, deletes), not raw kernel speed. The synthetic dataset
 shows the same pattern (`exp_ivf-synthetic.json`).
 
+## Campaign 5 (Phase 11, A100, commit 9c90609)
+
+Correctness: all C++/CUDA/Python tests pass on A100, including the new GEMM and
+in-scan selection tests (`campaign5/warpindex-c5-corr-a100-7749839`).
+
+**In-scan top-k for IVF-Flat** (SIFT1M, nlist 4096, 2,000 queries, batch 256,
+A100, same harness as FAISS GPU 1.14.1):
+
+| nprobe | Recall (WI / FAISS) | two-pass QPS | in-scan QPS | speed-up | FAISS GPU QPS | FAISS / WI before -> now |
+|---|---|---|---|---|---|---|
+| 1 | 0.260 / 0.259 | 108,317 | 113,903 | 1.05x | 1,076,573 | 9.9x -> 9.5x |
+| 16 | 0.819 / 0.826 | 44,946 | 87,222 | 1.9x | 411,458 | 9.2x -> 4.7x |
+| 32 | 0.915 / 0.918 | 42,547 | 73,876 | 1.7x | 250,303 | 5.9x -> 3.4x |
+| 64 | 0.966 / 0.967 | 27,332 | 55,201 | 2.0x | 140,676 | 5.1x -> 2.5x |
+| 128 | 0.991 / 0.992 | 15,882 | 48,756 | 3.1x | 74,511 | 4.7x -> 1.5x |
+
+The synthetic set shows the same pattern (nprobe 64: 36,446 -> 54,886 QPS).
+FP16 lists match FP32 throughput here. QPS barely rises as nprobe falls (114k
+at nprobe 1), so about 2 ms per 256-query batch is fixed overhead. The Nsight
+Systems profile attributes much of it to per-search allocation (about 1,100
+cudaMalloc/cudaFree calls over 24 searches; cudaFree synchronises the device);
+the in-scan kernel itself takes about 1.1 ms per batch at nprobe 32
+(`ivf_scan_select_kernel`, 26.5 ms over 24 launches) vs 0.7 ms for FAISS's
+`ivfInterleavedScan`.
+
+**GEMM scoring for exact search** (SIFT1M, batch 256):
+
+| Kernel | Recall | QPS |
+|---|---|---|
+| tiled (default) | 1.000 | 5,685 |
+| cuBLAS SGEMM | 1.000 | 5,715 |
+| cuBLAS TF32 | 1.000 (synthetic: 0.979) | 6,102 |
+| FAISS GPU | 1.000 | 29,518 |
+
+GEMM does not help: at this batch size scoring is not the bottleneck; top-k
+selection over 10^6 scores per query is. TF32 changes near-ties (recall 0.979
+on the clustered synthetic set), so the default stays `tiled`.
+
+**Multi-GPU on L40S** (`campaign4-scale-any`, n = 16M, d = 128, k = 10,
+batch 1,024): sharded 670 / 1,312 / 2,611 QPS on 1 / 2 / 4 GPUs (1.96x,
+3.90x); replicated 664 / 1,311 / 2,619. The host merge of per-shard results
+takes 0.16 ms (2 GPUs) and 0.40 ms (4 GPUs) of a 780 / 392 ms batch (0.1%).
+
 ## Phase 8
 
 REST service on the GPU (create, add, filtered search, save, metrics, reload)

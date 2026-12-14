@@ -1,0 +1,7 @@
+mode       gpus  qps    latency_p50_ms  merge_ms
+shard      1     670.3  1528            -1      
+replicate  1     663.8  1542            0       
+shard      2     1312   780.4           0.1595  
+replicate  2     1311   781.3           0       
+shard      4     2611   392.4           0.4016  
+replicate  4     2619   391.3           0       

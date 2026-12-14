@@ -1,0 +1,814 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/hice1/mjadhav6/scratch/WarpIndex-c5
+configfile: pyproject.toml
+collected 192 items
+
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/integration/test_cpp_numpy_crosscheck.py . [  0%]
+...............                                                          [  8%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/integration/test_python_interface.py . [  8%]
+..                                                                       [  9%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_benchmarks.py . [ 10%]
+.......................F.....F                                           [ 26%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_caching.py . [ 26%]
+...                                                                      [ 28%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_experiments.py F [ 28%]
+FFFFFFF                                                                  [ 32%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_flat_index.py . [ 32%]
+.......s.                                                                [ 37%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_flat_index_cuda.py . [ 38%]
+........................................................................ [ 75%]
+.......                                                                  [ 79%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_ivf.py . [ 79%]
+........                                                                 [ 83%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_make_figures.py . [ 84%]
+                                                                         [ 84%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_phases.py . [ 84%]
+......s.                                                                 [ 89%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_rag_demo.py . [ 89%]
+                                                                         [ 89%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_reference.py . [ 90%]
+.................                                                        [ 98%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_server.py . [ 99%]
+.                                                                        [100%]
+
+=================================== FAILURES ===================================
+______________________ test_runner_end_to_end_and_report _______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_runner_end_to_end_and_rep0')
+
+    def test_runner_end_to_end_and_report(tmp_path):
+        cfg = rb.load_profile(tiny_profile(tmp_path))
+>       doc = rb.run(cfg, Args())
+              ^^^^^^^^^^^^^^^^^^^
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_benchmarks.py:152: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+benchmarks/runners/run_benchmark.py:273: in run
+    hardware=sysinfo.hardware(), software=sysinfo.software(),
+                                          ^^^^^^^^^^^^^^^^^^
+benchmarks/runners/sysinfo.py:123: in software
+    import faiss  # type: ignore
+    ^^^^^^^^^^^^
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/__init__.py:17: in <module>
+    from .loader import *
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:63: in <module>
+    _load_shared_library(target)
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:47: in _load_shared_library
+    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12', handle 0 at 0x155510f16210>
+name = '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12'
+mode = 256, handle = None, use_errno = False, use_last_error = False
+winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: /home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12: undefined symbol: cublasLtGetEnvironmentMode, version libcublasLt.so.12
+
+/usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-12.3.0/python-3.11.9-gez6evjb3kmoe3n3tinddqlajwxaph4c/lib/python3.11/ctypes/__init__.py:376: OSError
+___________________ test_ivf_profile_runs_end_to_end_on_cpu ____________________
+
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_ivf_profile_runs_end_to_e0')
+
+    @pytest.mark.native
+    def test_ivf_profile_runs_end_to_end_on_cpu(tmp_path):
+        import warpindex
+        if not warpindex.native_available():
+            pytest.skip("native extension not built")
+        from benchmarks.runners import run_benchmark as rb
+    
+        cfg = {"profile": "t", "limits": {"max_host_memory_gb": 4, "max_experiments": 4, "recall_queries": 16},
+               "defaults": {"num_queries": 32, "warmup_iterations": 1, "repetitions": 1,
+                            "base_distribution": "clustered"},
+               "backends": {"numpy-flat": "cpu",
+                            "warpindex-ivf-flat-cpu": {"device": "cpu", "params": {"nlist": 16, "kmeans_iters": 3},
+                                                       "search": {"nprobe": [1, 16]}}},
+               "sweeps": [{"name": "s", "dataset_sizes": [2000], "dimensions": [16], "metrics": ["l2"],
+                           "batch_sizes": [16], "top_k": [5]}]}
+    
+        class A:
+            backends = None
+            run_id = "t"
+            allow_large = False
+            verbose = False
+    
+>       doc = rb.run(cfg, A())
+              ^^^^^^^^^^^^^^^^
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_benchmarks.py:245: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+benchmarks/runners/run_benchmark.py:273: in run
+    hardware=sysinfo.hardware(), software=sysinfo.software(),
+                                          ^^^^^^^^^^^^^^^^^^
+benchmarks/runners/sysinfo.py:123: in software
+    import faiss  # type: ignore
+    ^^^^^^^^^^^^
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/__init__.py:17: in <module>
+    from .loader import *
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:63: in <module>
+    _load_shared_library(target)
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:47: in _load_shared_library
+    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12', handle 0 at 0x155504957290>
+name = '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12'
+mode = 256, handle = None, use_errno = False, use_last_error = False
+winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: /home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12: undefined symbol: cublasLtGetEnvironmentMode, version libcublasLt.so.12
+
+/usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-12.3.0/python-3.11.9-gez6evjb3kmoe3n3tinddqlajwxaph4c/lib/python3.11/ctypes/__init__.py:376: OSError
+_____________________________ test_quick[exp_ivf] ______________________________
+
+name = 'exp_ivf'
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_ivf_0')
+
+    @pytest.mark.parametrize("name", EXPERIMENTS)
+    def test_quick(name, tmp_path):
+        if not warpindex.native_available():
+            pytest.skip("native extension not built")
+        import importlib
+    
+        mod = importlib.import_module(f"benchmarks.experiments.{name}")
+>       mod.main(["--quick", "--device", "cpu", "--out", str(tmp_path)])
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_experiments.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+benchmarks/experiments/exp_ivf.py:49: in main
+    rec = Recorder("exp_ivf", a)
+          ^^^^^^^^^^^^^^^^^^^^^^
+benchmarks/experiments/common.py:118: in __init__
+    "software": sysinfo.software(), "started": time.time(), "records": []}
+                ^^^^^^^^^^^^^^^^^^
+benchmarks/runners/sysinfo.py:123: in software
+    import faiss  # type: ignore
+    ^^^^^^^^^^^^
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/__init__.py:17: in <module>
+    from .loader import *
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:63: in <module>
+    _load_shared_library(target)
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:47: in _load_shared_library
+    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12', handle 0 at 0x155510e026d0>
+name = '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12'
+mode = 256, handle = None, use_errno = False, use_last_error = False
+winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: /home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12: undefined symbol: cublasLtGetEnvironmentMode, version libcublasLt.so.12
+
+/usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-12.3.0/python-3.11.9-gez6evjb3kmoe3n3tinddqlajwxaph4c/lib/python3.11/ctypes/__init__.py:376: OSError
+___________________________ test_quick[exp_adaptive] ___________________________
+
+name = 'exp_adaptive'
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_adaptive_0')
+
+    @pytest.mark.parametrize("name", EXPERIMENTS)
+    def test_quick(name, tmp_path):
+        if not warpindex.native_available():
+            pytest.skip("native extension not built")
+        import importlib
+    
+        mod = importlib.import_module(f"benchmarks.experiments.{name}")
+>       mod.main(["--quick", "--device", "cpu", "--out", str(tmp_path)])
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_experiments.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+benchmarks/experiments/exp_adaptive.py:47: in main
+    rec = Recorder("exp_adaptive", a)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+benchmarks/experiments/common.py:118: in __init__
+    "software": sysinfo.software(), "started": time.time(), "records": []}
+                ^^^^^^^^^^^^^^^^^^
+benchmarks/runners/sysinfo.py:123: in software
+    import faiss  # type: ignore
+    ^^^^^^^^^^^^
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/__init__.py:17: in <module>
+    from .loader import *
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:63: in <module>
+    _load_shared_library(target)
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:47: in _load_shared_library
+    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12', handle 0 at 0x155510740690>
+name = '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12'
+mode = 256, handle = None, use_errno = False, use_last_error = False
+winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: /home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12: undefined symbol: cublasLtGetEnvironmentMode, version libcublasLt.so.12
+
+/usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-12.3.0/python-3.11.9-gez6evjb3kmoe3n3tinddqlajwxaph4c/lib/python3.11/ctypes/__init__.py:376: OSError
+____________________________ test_quick[exp_filter] ____________________________
+
+name = 'exp_filter'
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_filter_0')
+
+    @pytest.mark.parametrize("name", EXPERIMENTS)
+    def test_quick(name, tmp_path):
+        if not warpindex.native_available():
+            pytest.skip("native extension not built")
+        import importlib
+    
+        mod = importlib.import_module(f"benchmarks.experiments.{name}")
+>       mod.main(["--quick", "--device", "cpu", "--out", str(tmp_path)])
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_experiments.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+benchmarks/experiments/exp_filter.py:32: in main
+    rec = Recorder("exp_filter", a)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^
+benchmarks/experiments/common.py:118: in __init__
+    "software": sysinfo.software(), "started": time.time(), "records": []}
+                ^^^^^^^^^^^^^^^^^^
+benchmarks/runners/sysinfo.py:123: in software
+    import faiss  # type: ignore
+    ^^^^^^^^^^^^
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/__init__.py:17: in <module>
+    from .loader import *
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:63: in <module>
+    _load_shared_library(target)
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:47: in _load_shared_library
+    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12', handle 0 at 0x155510798f90>
+name = '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12'
+mode = 256, handle = None, use_errno = False, use_last_error = False
+winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: /home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12: undefined symbol: cublasLtGetEnvironmentMode, version libcublasLt.so.12
+
+/usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-12.3.0/python-3.11.9-gez6evjb3kmoe3n3tinddqlajwxaph4c/lib/python3.11/ctypes/__init__.py:376: OSError
+__________________________ test_quick[exp_streaming] ___________________________
+
+name = 'exp_streaming'
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_streaming_0')
+
+    @pytest.mark.parametrize("name", EXPERIMENTS)
+    def test_quick(name, tmp_path):
+        if not warpindex.native_available():
+            pytest.skip("native extension not built")
+        import importlib
+    
+        mod = importlib.import_module(f"benchmarks.experiments.{name}")
+>       mod.main(["--quick", "--device", "cpu", "--out", str(tmp_path)])
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_experiments.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+benchmarks/experiments/exp_streaming.py:35: in main
+    rec = Recorder("exp_streaming", a)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+benchmarks/experiments/common.py:118: in __init__
+    "software": sysinfo.software(), "started": time.time(), "records": []}
+                ^^^^^^^^^^^^^^^^^^
+benchmarks/runners/sysinfo.py:123: in software
+    import faiss  # type: ignore
+    ^^^^^^^^^^^^
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/__init__.py:17: in <module>
+    from .loader import *
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:63: in <module>
+    _load_shared_library(target)
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:47: in _load_shared_library
+    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12', handle 0 at 0x155504b0d210>
+name = '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12'
+mode = 256, handle = None, use_errno = False, use_last_error = False
+winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: /home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12: undefined symbol: cublasLtGetEnvironmentMode, version libcublasLt.so.12
+
+/usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-12.3.0/python-3.11.9-gez6evjb3kmoe3n3tinddqlajwxaph4c/lib/python3.11/ctypes/__init__.py:376: OSError
+____________________________ test_quick[exp_cache] _____________________________
+
+name = 'exp_cache'
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_cache_0')
+
+    @pytest.mark.parametrize("name", EXPERIMENTS)
+    def test_quick(name, tmp_path):
+        if not warpindex.native_available():
+            pytest.skip("native extension not built")
+        import importlib
+    
+        mod = importlib.import_module(f"benchmarks.experiments.{name}")
+>       mod.main(["--quick", "--device", "cpu", "--out", str(tmp_path)])
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_experiments.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+benchmarks/experiments/exp_cache.py:57: in main
+    rec = Recorder("exp_cache", a)
+          ^^^^^^^^^^^^^^^^^^^^^^^^
+benchmarks/experiments/common.py:118: in __init__
+    "software": sysinfo.software(), "started": time.time(), "records": []}
+                ^^^^^^^^^^^^^^^^^^
+benchmarks/runners/sysinfo.py:123: in software
+    import faiss  # type: ignore
+    ^^^^^^^^^^^^
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/__init__.py:17: in <module>
+    from .loader import *
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:63: in <module>
+    _load_shared_library(target)
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:47: in _load_shared_library
+    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12', handle 0 at 0x155504ad1c90>
+name = '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12'
+mode = 256, handle = None, use_errno = False, use_last_error = False
+winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: /home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12: undefined symbol: cublasLtGetEnvironmentMode, version libcublasLt.so.12
+
+/usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-12.3.0/python-3.11.9-gez6evjb3kmoe3n3tinddqlajwxaph4c/lib/python3.11/ctypes/__init__.py:376: OSError
+___________________________ test_quick[exp_scaling] ____________________________
+
+name = 'exp_scaling'
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_scaling_0')
+
+    @pytest.mark.parametrize("name", EXPERIMENTS)
+    def test_quick(name, tmp_path):
+        if not warpindex.native_available():
+            pytest.skip("native extension not built")
+        import importlib
+    
+        mod = importlib.import_module(f"benchmarks.experiments.{name}")
+>       mod.main(["--quick", "--device", "cpu", "--out", str(tmp_path)])
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_experiments.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+benchmarks/experiments/exp_scaling.py:21: in main
+    rec = Recorder("exp_scaling", a)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+benchmarks/experiments/common.py:118: in __init__
+    "software": sysinfo.software(), "started": time.time(), "records": []}
+                ^^^^^^^^^^^^^^^^^^
+benchmarks/runners/sysinfo.py:123: in software
+    import faiss  # type: ignore
+    ^^^^^^^^^^^^
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/__init__.py:17: in <module>
+    from .loader import *
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:63: in <module>
+    _load_shared_library(target)
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:47: in _load_shared_library
+    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12', handle 0 at 0x155504af8b50>
+name = '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12'
+mode = 256, handle = None, use_errno = False, use_last_error = False
+winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: /home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12: undefined symbol: cublasLtGetEnvironmentMode, version libcublasLt.so.12
+
+/usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-12.3.0/python-3.11.9-gez6evjb3kmoe3n3tinddqlajwxaph4c/lib/python3.11/ctypes/__init__.py:376: OSError
+_________________________ test_quick[exp_faiss_probe] __________________________
+
+name = 'exp_faiss_probe'
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_faiss_probe_0')
+
+    @pytest.mark.parametrize("name", EXPERIMENTS)
+    def test_quick(name, tmp_path):
+        if not warpindex.native_available():
+            pytest.skip("native extension not built")
+        import importlib
+    
+        mod = importlib.import_module(f"benchmarks.experiments.{name}")
+>       mod.main(["--quick", "--device", "cpu", "--out", str(tmp_path)])
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_experiments.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+benchmarks/experiments/exp_faiss_probe.py:48: in main
+    rec = Recorder("exp_faiss_probe", a)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+benchmarks/experiments/common.py:118: in __init__
+    "software": sysinfo.software(), "started": time.time(), "records": []}
+                ^^^^^^^^^^^^^^^^^^
+benchmarks/runners/sysinfo.py:123: in software
+    import faiss  # type: ignore
+    ^^^^^^^^^^^^
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/__init__.py:17: in <module>
+    from .loader import *
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:63: in <module>
+    _load_shared_library(target)
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:47: in _load_shared_library
+    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12', handle 0 at 0x155552b4f550>
+name = '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12'
+mode = 256, handle = None, use_errno = False, use_last_error = False
+winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: /home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12: undefined symbol: cublasLtGetEnvironmentMode, version libcublasLt.so.12
+
+/usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-12.3.0/python-3.11.9-gez6evjb3kmoe3n3tinddqlajwxaph4c/lib/python3.11/ctypes/__init__.py:376: OSError
+__________________________ test_quick[exp_gpu_cache] ___________________________
+
+name = 'exp_gpu_cache'
+tmp_path = PosixPath('/tmp/pytest-of-mjadhav6/pytest-1/test_quick_exp_gpu_cache_0')
+
+    @pytest.mark.parametrize("name", EXPERIMENTS)
+    def test_quick(name, tmp_path):
+        if not warpindex.native_available():
+            pytest.skip("native extension not built")
+        import importlib
+    
+        mod = importlib.import_module(f"benchmarks.experiments.{name}")
+>       mod.main(["--quick", "--device", "cpu", "--out", str(tmp_path)])
+
+/home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_experiments.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+benchmarks/experiments/exp_gpu_cache.py:29: in main
+    rec = Recorder("exp_gpu_cache", a)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+benchmarks/experiments/common.py:118: in __init__
+    "software": sysinfo.software(), "started": time.time(), "records": []}
+                ^^^^^^^^^^^^^^^^^^
+benchmarks/runners/sysinfo.py:123: in software
+    import faiss  # type: ignore
+    ^^^^^^^^^^^^
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/__init__.py:17: in <module>
+    from .loader import *
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:63: in <module>
+    _load_shared_library(target)
+/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/faiss/loader.py:47: in _load_shared_library
+    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <CDLL '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12', handle 0 at 0x155504b0ea50>
+name = '/home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12'
+mode = 256, handle = None, use_errno = False, use_last_error = False
+winmode = None
+
+    def __init__(self, name, mode=DEFAULT_MODE, handle=None,
+                 use_errno=False,
+                 use_last_error=False,
+                 winmode=None):
+        self._name = name
+        flags = self._func_flags_
+        if use_errno:
+            flags |= _FUNCFLAG_USE_ERRNO
+        if use_last_error:
+            flags |= _FUNCFLAG_USE_LASTERROR
+        if _sys.platform.startswith("aix"):
+            """When the name contains ".a(" and ends with ")",
+               e.g., "libFOO.a(libFOO.so)" - this is taken to be an
+               archive(member) syntax for dlopen(), and the mode is adjusted.
+               Otherwise, name is presented to dlopen() as a file argument.
+            """
+            if name and name.endswith(")") and ".a(" in name:
+                mode |= ( _os.RTLD_MEMBER | _os.RTLD_NOW )
+        if _os.name == "nt":
+            if winmode is not None:
+                mode = winmode
+            else:
+                import nt
+                mode = nt._LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+                if '/' in name or '\\' in name:
+                    self._name = nt._getfullpathname(self._name)
+                    mode |= nt._LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+    
+        class _FuncPtr(_CFuncPtr):
+            _flags_ = flags
+            _restype_ = self._func_restype_
+        self._FuncPtr = _FuncPtr
+    
+        if handle is None:
+>           self._handle = _dlopen(self._name, mode)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           OSError: /home/hice1/mjadhav6/scratch/WarpIndex/.venv311/lib/python3.11/site-packages/nvidia/cublas/lib/libcublas.so.12: undefined symbol: cublasLtGetEnvironmentMode, version libcublasLt.so.12
+
+/usr/local/pace-apps/spack/packages/linux-rhel9-x86_64_v3/gcc-12.3.0/python-3.11.9-gez6evjb3kmoe3n3tinddqlajwxaph4c/lib/python3.11/ctypes/__init__.py:376: OSError
+- generated xml file: /home/hice1/mjadhav6/scratch/WarpIndex-c5/results/pace/warpindex-c5-corr-a100-7733710/pytest.xml -
+=========================== short test summary info ============================
+SKIPPED [1] ../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_flat_index.py:90: CUDA build
+SKIPPED [1] ../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c5/tests/python/test_phases.py:125: CUDA available: covered by the CUDA test
+================== 10 failed, 180 passed, 2 skipped in 21.10s ==================

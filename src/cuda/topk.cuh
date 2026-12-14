@@ -93,8 +93,15 @@ void bitonic_reduce_and_gather(Metric metric, const float* in_keys, const std::i
 /// out_scores / out_ids (nq x k, device). Scratch: two ping-pong candidate
 /// buffers of nq * bitonic_candidates(n, k) keys and ranks each.
 /// Requires bitonic_topk_supported(k) and nq <= 65535.
+///
+/// Phase 11: if `thresholds` (nq words of scratch) is given, the first pass
+/// prunes with a per-query running bound: every chunk publishes the k-th best
+/// score it holds, and later chunks drop scores strictly worse than the best
+/// bound so far and sort only the survivors (ties are kept, so the result is
+/// identical). Chunks are interleaved across queries so bounds tighten early.
 void topk_select_bitonic(Metric metric, const float* scores, std::int64_t nq, std::int64_t n, std::int64_t k,
                          const idx_t* ids_by_rank, float* keys_a, std::int32_t* ranks_a, float* keys_b,
-                         std::int32_t* ranks_b, float* out_scores, idx_t* out_ids, cudaStream_t stream);
+                         std::int32_t* ranks_b, float* out_scores, idx_t* out_ids, cudaStream_t stream,
+                         std::uint32_t* thresholds = nullptr);
 
 }  // namespace warpindex::cuda

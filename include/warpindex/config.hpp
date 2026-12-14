@@ -87,6 +87,9 @@ struct IndexConfig {
   /// (query_tile x ntotal) score matrix plus sort buffers; the query tile size
   /// is chosen so that the workspace never exceeds this budget. If a single
   /// query does not fit, search throws ResourceLimitExceeded.
+  /// Search scratch per GPU index. Since Phase 11 the scratch is kept between
+  /// searches (grow-only) instead of being allocated and freed per call, so an
+  /// index holds up to this much device memory after its first search.
   std::size_t max_workspace_bytes = std::size_t{512} << 20;  // 512 MiB
 
   /// CUDA threads per block for the naive distance kernels (the tiled kernel

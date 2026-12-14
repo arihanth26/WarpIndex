@@ -17,6 +17,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <mutex>
 #include <numeric>
 #include <string>
 #include <type_traits>
@@ -333,6 +334,23 @@ void ivf_assign_gpu(const IndexConfig& c, MatrixView points, MatrixView cents,
 }
 
 struct GpuIvfFlatIndex::Impl {
+  // Search scratch kept across calls (grow-only, see reuse_buffer); searches
+  // hold ws_mutex, so concurrent searches on one index serialise (they share
+  // one stream anyway).
+  struct Workspace {
+    DeviceBuffer<float> d_q;
+    DeviceBuffer<float> d_qn;
+    DeviceBuffer<std::int32_t> d_probes;
+    DeviceBuffer<std::int32_t> d_counts;
+    DeviceBuffer<float> d_ka;
+    DeviceBuffer<float> d_kb;
+    DeviceBuffer<std::int32_t> d_ra;
+    DeviceBuffer<std::int32_t> d_rb;
+    DeviceBuffer<float> d_out_s;
+    DeviceBuffer<idx_t> d_out_i;
+  } ws;
+  std::mutex ws_mutex;
+
   Impl(const IndexConfig& c, const IvfConfig& v)
       : config(c), ivf(v), dev(c.device.ordinal), stream(dev), store(c.dimension) {
     launch.block_size = c.cuda_block_size;
@@ -837,6 +855,7 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
   ::warpindex::detail::validate_matrix(queries, dimension(), "queries");
   ::warpindex::detail::validate_ivf_params(params);
   Impl& im = *impl_;
+  std::lock_guard<std::mutex> ws_lock(im.ws_mutex);
   const Metric metric = im.config.metric;
   const std::size_t nq = queries.rows, k = static_cast<std::size_t>(params.k), d = im.d();
   SearchResult result;
@@ -897,12 +916,16 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
                                 " bytes of workspace (nprobe x longest list); raise max_workspace_bytes or "
                                 "lower nprobe");
   }
-  DeviceBuffer<float> d_q(tile * d, im.dev), d_qn(im.cosine() ? tile : 0, im.dev);
-  DeviceBuffer<std::int32_t> d_probes(tile * nprobe, im.dev), d_counts(adaptive ? tile : 0, im.dev);
-  DeviceBuffer<float> d_ka(tile * static_cast<std::size_t>(seg), im.dev), d_kb(tile * cand, im.dev);
-  DeviceBuffer<std::int32_t> d_ra(tile * static_cast<std::size_t>(seg), im.dev), d_rb(tile * cand, im.dev);
-  DeviceBuffer<float> d_out_s(tile * k, im.dev);
-  DeviceBuffer<idx_t> d_out_i(tile * k, im.dev);
+  DeviceBuffer<float>& d_q = reuse_buffer(im.ws.d_q, tile * d, im.dev);
+  DeviceBuffer<float>& d_qn = reuse_buffer(im.ws.d_qn, im.cosine() ? tile : 0, im.dev);
+  DeviceBuffer<std::int32_t>& d_probes = reuse_buffer(im.ws.d_probes, tile * nprobe, im.dev);
+  DeviceBuffer<std::int32_t>& d_counts = reuse_buffer(im.ws.d_counts, adaptive ? tile : 0, im.dev);
+  DeviceBuffer<float>& d_ka = reuse_buffer(im.ws.d_ka, tile * static_cast<std::size_t>(seg), im.dev);
+  DeviceBuffer<float>& d_kb = reuse_buffer(im.ws.d_kb, tile * cand, im.dev);
+  DeviceBuffer<std::int32_t>& d_ra = reuse_buffer(im.ws.d_ra, tile * static_cast<std::size_t>(seg), im.dev);
+  DeviceBuffer<std::int32_t>& d_rb = reuse_buffer(im.ws.d_rb, tile * cand, im.dev);
+  DeviceBuffer<float>& d_out_s = reuse_buffer(im.ws.d_out_s, tile * k, im.dev);
+  DeviceBuffer<idx_t>& d_out_i = reuse_buffer(im.ws.d_out_i, tile * k, im.dev);
   const std::int32_t* lbl = filtered ? im.list_labels.data() : nullptr;
 
   // Query chunks: up to `tile` queries; with the GPU cache, also as many as

@@ -64,7 +64,7 @@ On PACE everything is submitted by `scripts/pace/submit_campaign2.sh` (see scrip
 | GIST1M | 960-d evaluation of exact, IVF-Flat, FP16 and IVF-PQ (m = 64) | `c4-gist`: done |
 | FAISS GPU | WarpIndex vs FAISS GPU on A100 (pip FAISS has no sm_90 kernels) | `c4-faiss-a100`: done; FAISS GPU is 5-8x faster at equal recall (reported) |
 
-## Phase 11: closing the gap to FAISS GPU (awaiting campaign 5)
+## Phase 11: closing the gap to FAISS GPU (campaign 5 measured; campaign 6 pending)
 
 Campaign 4 measured FAISS GPU 5-8x faster than WarpIndex at equal recall on an
 A100. Two kernel changes target the two largest gaps; the previous paths stay
@@ -76,3 +76,14 @@ selectable so campaign 5 measures old and new side by side.
 | Exact search scored with cuBLAS SGEMM plus a norm epilogue; optional TF32 tensor cores | `FlatIndex(distance_kernel="gemm" \| "gemm_tf32")` (default stays `"tiled"`) | `test_cuda_phases`: vs CPU with relative tolerance (1e-4 FP32, 2e-2 TF32), permuted ids, filters, add after search | `c5-faiss-a100` (`warpindex-flat-gemm[-tf32]` vs `faiss-flat`), `c5-profile-a100` |
 
 Submit with `bash scripts/pace/submit_campaign5.sh` (A100; `--with-h100` adds an H100 check and run).
+
+Campaign 5 (A100): in-scan selection is 1.7-3.1x faster than the two-pass
+scan (FAISS gap at nprobe 32: 5.9x -> 3.4x); GEMM scoring gives +0.5% (FP32)
+/ +7% (TF32) and stays opt-in. Second round, awaiting campaign 6:
+
+| Change | Validation | Measurement |
+|---|---|---|
+| Search scratch kept across calls (grow-only, `reuse_buffer`), IVF and exact search | all existing GPU tests | `c6-faiss-a100` vs campaign 5 |
+| Exact top-k with a per-query running bound shared across chunks (prunes scores strictly worse; ties kept) | `test_cuda_phases`: identical to unpruned, ties, filters, k up to 512 | `warpindex-flat` vs `warpindex-flat-unpruned` |
+
+Submit with `bash scripts/pace/submit_campaign6.sh`.
