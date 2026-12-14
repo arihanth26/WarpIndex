@@ -1,0 +1,12 @@
+{
+ "variant": "faiss-ivf",
+ "dataset": "sift-128-euclidean",
+ "nq": 2000,
+ "batch": 256,
+ "k": 10,
+ "nlist": 4096,
+ "nprobe": 32,
+ "qps": 269929.96543016116,
+ "recall": 0.9175000000000041,
+ "note": "includes profiler overhead"
+}

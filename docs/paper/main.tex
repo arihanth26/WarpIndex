@@ -22,7 +22,7 @@ Vector similarity search underpins retrieval-augmented generation, recommendatio
 engines are fast when the index fits in device memory, queries are uniform and no predicates are attached; production
 workloads are rarely like that. We present WarpIndex, an open-source GPU vector search engine in CUDA C++ with a
 Python API and a REST service. It combines (i) tiled distance and multi-pass bitonic top-$k$ kernels for exact
-search, with a batch-size-aware choice of a fused kernel; (ii) IVF-Flat (FP32 or FP16 lists) and IVF-PQ indexes with
+search, with a per-query running bound that prunes top-$k$ selection and optional cuBLAS (FP32/TF32) scoring; (ii) IVF-Flat (FP32 or FP16 lists) and IVF-PQ indexes with
 GPU re-ranking; (iii) out-of-core exact search that streams vectors from pinned host memory or a file with copy/compute
 overlap; (iv) a paged GPU cache of inverted lists with LRU, GDSF and static policies; (v) label filtering and deletion
 evaluated inside the GPU scan, with filter-aware probing; (vi) query-adaptive probing; and (vii) multi-GPU sharding
@@ -31,10 +31,12 @@ set. On an H100, the exact-search kernels cut GPU time per 32-query batch at $10
 ($10.3\times$); IVF-Flat serves 78k queries/s at recall@10 0.915 on SIFT1M ($7.6\times$ exact search and $2.6\times$ FAISS
 on 24 CPU cores); GPU re-ranking lifts IVF-PQ recall from 0.721 to 0.968 and is $3.1\times$ faster than host re-ranking;
 filter-aware probing doubles IVF recall for a 0.1\%-selective label (0.393 to 0.784); streaming 32M vectors from pinned
-memory keeps 93\% of in-GPU throughput; and four GPUs scale throughput $3.4$--$3.9\times$. We also report what did not
-work: a fused scoring/top-$k$ kernel loses below 128 queries per batch, centroid-gap adaptive probing does not beat fixed
-probing, the GPU list cache extends capacity but not speed, and FAISS on an A100 GPU is $5$--$8\times$ faster than
-WarpIndex at equal recall.
+memory keeps 93\% of in-GPU throughput; and four GPUs scale throughput $3.4$--$3.9\times$. Against FAISS GPU on the
+same A100 at equal recall, an initial $5$--$8\times$ deficit was cut by in-scan selection, scratch reuse and pruned
+selection to $1.4$--$2.0\times$ for IVF-Flat (147k vs 250k queries/s at recall 0.915), while exact search matches
+FAISS with FP32 GEMM scoring and is $1.55\times$ faster with TF32. We also report what did not work: a fused
+scoring/top-$k$ kernel, GEMM scoring without pruned selection, centroid-gap adaptive probing, and the GPU list cache
+as a speed (rather than capacity) tool.
 \end{abstract}
 
 \section{Introduction}
@@ -137,15 +139,28 @@ This path covers $k\le512$; larger $k$ uses CUB segmented sort.
 row per query in shared memory (up to 64 current best plus 64 staged), scoring the same $32\times64$ tiles and merging
 staged candidates by bitonic merge. It applies to $k\le64$.
 
+\textbf{Pruned selection.} Each query keeps a running bound in global memory: every chunk block that holds at least
+$k$ candidates publishes its $k$-th best score with an atomic min (or max) on an order-preserving integer encoding of
+the float. A block reads the bound before loading its chunk, keeps only scores not strictly worse than it, and sorts
+just the survivors (padded to a power of two). The $k$-th best score of any chunk bounds the $k$-th best of the row,
+and ties are kept, so the result is identical to unpruned selection. Blocks are numbered query-fastest, so the first
+wave touches every query and bounds tighten early.
+
+\textbf{GEMM scoring.} Optionally, the dot products $q^\top x$ come from one cuBLAS SGEMM per query tile (or TF32
+tensor cores), and an epilogue kernel forms $\lVert q\rVert^2+\lVert x\rVert^2-2q^\top x$ (or cosine) in rank
+order. Rounding differs from the CPU's sequential sum, so the bit-exact tiled kernel stays the default.
+
 \textbf{Selection rule.} On H100 the fused kernel needs about 45\,KB of shared memory per block and reaches 30\%
-occupancy, against 97\% for the scoring kernel alone (Section~\ref{sec:eval-exact}). It wins only when the batch is
-large enough to fill the GPU, so \texttt{topk="auto"} uses the fused kernel for $k\le64$ and $n_q\ge128$, bitonic
-for $k\le512$ otherwise, and sort beyond.
+occupancy, against 97\% for the scoring kernel alone (Section~\ref{sec:eval-exact}). An early rule used it for
+$k\le64$ and $n_q\ge128$; after pruned selection was measured (Section~\ref{sec:gap}), \texttt{topk="auto"} became
+pruned bitonic for $k\le512$ and sort beyond, with the fused kernel explicit-only.
 
 \subsection{Approximate indexes}\label{sec:ivf}
 \textbf{IVF-Flat.} Centroids are trained with $k$-means on the GPU. Vectors are stored contiguously by list together
 with their ranks, optional norms (cosine) and labels. The scan kernel (256 threads per block) processes one (query,
-probed list) pair per block, writing candidates that a top-$k$ pass reduces. With \texttt{fp16\_storage} lists are
+probed list) pair per block. For $k\le64$ it keeps the block's best $k$ in shared memory, scoring rows in rounds and
+bitonic-sorting the buffer after each round, and writes only $k$ candidates; a merge pass over $\np\cdot k$ candidates
+per query finishes the search. The earlier two-pass scan wrote one candidate per list row. With \texttt{fp16\_storage} lists are
 stored in half precision and accumulated in FP32, halving list memory.
 
 \textbf{IVF-PQ.} Residuals are encoded with $m\le64$ one-byte sub-quantizers. Each block builds the ADC lookup table
@@ -256,7 +271,7 @@ fused scoring + top-$k$ & 3.62 & 8.3$\times$ \\\bottomrule
 
 End to end (Table~\ref{tab:batch}), the fused kernel loses badly at small batches (300 vs 942 QPS at batch 1) but
 is 4--6\% faster from 128 queries per call, where the score row it avoids is largest. The batch-aware rule matches
-the best method at every batch size. GPU exact search is about $60$--$70\times$ NumPy on the CPU at batch 32 and
+the best method at every batch size. (Section~\ref{sec:gap} later replaced this rule with pruned selection, $2.7\times$ faster on an A100.) GPU exact search is about $60$--$70\times$ NumPy on the CPU at batch 32 and
 above.
 
 \begin{table}[t]\centering
@@ -331,28 +346,47 @@ Recall agrees within 0.01 at every setting (e.g.\ 0.915 vs 0.919; 0.721 vs 0.728
 PQ implementations. This comparison pits a GPU against a CPU and shows the value of the GPU path, not of our kernels.
 
 \textbf{GPU.} The like-for-like comparison is FAISS GPU on the same A100 with the same harness
-(Table~\ref{tab:faissgpu}, Fig.~\ref{fig:faissgpu}). Recall again agrees within 0.01, and FAISS is $5$--$8\times$
-faster: 29.5k vs 5.7k QPS for exact search and 250.8k vs 42.6k QPS for IVF-Flat at $\np=32$. The synthetic dataset
-shows the same pattern. We have not profiled FAISS, but two differences are likely to matter: FAISS computes exact
-scores as a cuBLAS GEMM rather than a hand-written tile kernel, and its IVF scan and $k$-selection are more heavily
-optimised than our one-block-per-(query, list) scan followed by a separate top-$k$ pass. WarpIndex's contribution
-is therefore the functionality FAISS lacks (out-of-core streaming, list caching, in-scan filtering with filter-aware
-probing, deletes), not raw kernel speed.
+(Table~\ref{tab:faissgpu}, Fig.~\ref{fig:faissgpu}). In campaign 4, with the design described up to here, recall
+agreed within 0.01 and FAISS was $5$--$8\times$ faster: 29.5k vs 5.7k queries/s for exact search and 250.8k vs
+42.6k for IVF-Flat at $\np=32$. Section~\ref{sec:gap} describes how profiling-driven changes closed most of this gap.
 
 \begin{table}[t]\centering
-\caption{WarpIndex vs FAISS GPU 1.14.1, SIFT1M, same A100 and harness}\label{tab:faissgpu}
+\caption{WarpIndex vs FAISS GPU 1.14.1, SIFT1M, same A100 and harness: campaign 4 (before) and campaign 7 (after)}\label{tab:faissgpu}
 \resizebox{\columnwidth}{!}{%
-\begin{tabular}{@{}lrrr@{}}\toprule
-Setting & WarpIndex R / QPS & FAISS GPU R / QPS & Ratio \\\midrule
-exact & 1.000 / 5,690 & 1.000 / 29,487 & 5.2$\times$ \\
-IVF-Flat $\np=16$ & 0.819 / 53,272 & 0.826 / 412,789 & 7.7$\times$ \\
-IVF-Flat $\np=32$ & 0.915 / 42,555 & 0.918 / 250,843 & 5.9$\times$ \\
-IVF-Flat $\np=64$ & 0.966 / 27,411 & 0.967 / 140,774 & 5.1$\times$ \\
-IVF-PQ $m=32$, $\np=64$ & 0.721 / 25,619 & 0.724 / 160,975 & 6.3$\times$ \\\bottomrule
-\end{tabular}}
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Setting & Recall & WarpIndex c4 / c7 & FAISS GPU & Ratio c4 $\to$ c7 \\\midrule
+exact (default) & 1.000 & 5,690 / 16,287 & 29,559 & 5.2$\times$ $\to$ 1.8$\times$ \\
+exact, GEMM FP32 & 1.000 & -- / 29,525 & 29,559 & 1.00$\times$ \\
+exact, GEMM TF32 & 1.000 & -- / 45,788 & 29,559 & 0.65$\times$ \\
+IVF-Flat $\np=16$ & 0.819 & 53,272 / 211,027 & 411,896 & 7.7$\times$ $\to$ 2.0$\times$ \\
+IVF-Flat $\np=32$ & 0.915 & 42,555 / 147,219 & 249,901 & 5.9$\times$ $\to$ 1.7$\times$ \\
+IVF-Flat $\np=64$ & 0.966 & 27,411 / 92,109 & 140,349 & 5.1$\times$ $\to$ 1.5$\times$ \\\bottomrule
+\end{tabular}}\\[2pt]
+\footnotesize FAISS QPS from the campaign-7 run (campaign 4 within 0.4\%). Ratio = FAISS / WarpIndex QPS.
 \end{table}
 
-\IfGen{fig_faiss_gpu.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_faiss_gpu.pdf}\caption{SIFT1M recall--QPS for WarpIndex and FAISS GPU on the same A100.}\label{fig:faissgpu}\end{figure}}
+\IfGen{fig_faiss_gpu.pdf}{\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{generated/fig_faiss_gpu.pdf}\caption{SIFT1M recall--QPS on one A100: WarpIndex before (campaign 4, dashed) and after (campaign 7) the changes of Section~\ref{sec:gap}, and FAISS GPU.}\label{fig:faissgpu}\end{figure}}
+
+\subsection{Closing the gap to FAISS GPU}\label{sec:gap}
+Three rounds of changes, each chosen from the previous round's measurements, used the same A100 and harness
+(SIFT1M, batch 256, FAISS QPS within 0.4\% across rounds):
+
+\textbf{In-scan selection (campaign 5).} Writing $k$ instead of one candidate per list row lifted IVF-Flat at
+$\np=32$ from 42.5k to 73.9k queries/s ($1.7\times$; $3.1\times$ at $\np=128$). GEMM scoring for exact search gained
+only 0.5\% (5,715 vs 5,685 queries/s): selection, not scoring, dominated. QPS at $\np=1$ stayed at 114k, a fixed cost
+of about 2\,ms per batch.
+
+\textbf{Scratch reuse and pruned selection (campaign 6).} Nsight Systems showed about 1,100 \texttt{cudaMalloc}/
+\texttt{cudaFree} calls over 24 searches; keeping search scratch across calls cut them to 233 but moved IVF by only
+1--8\%. Pruned selection made GEMM exact search 29.5k queries/s, equal to FAISS, and TF32 45.8k ($1.55\times$
+FAISS; recall 1.000 on SIFT1M, 0.979 on the clustered synthetic set). The default tiled path stayed at 5.9k because
+\texttt{auto} still chose the fused kernel at this batch size.
+
+\textbf{Pruned selection by default (campaign 7).} With \texttt{auto} = pruned bitonic, default exact search rose to
+16.3k queries/s ($2.7\times$ the unpruned 6.0k in the same run). The IVF coarse search over 4096 centroids had also
+run on the fused kernel, which launches one block per 32 queries and leaves most SMs idle; moving it lifted IVF at
+$\np=1$ from 116k to 340k and at $\np=32$ from 75.0k to 147.2k queries/s. FAISS's remaining lead is $1.4$--$2.0\times$
+for IVF-Flat at $\np=16$--128 and $3.1\times$ at $\np=1$.
 
 \subsection{Out-of-core search}
 Measured host-to-device bandwidth on the H100 nodes is 55.4\,GB/s from pinned and 10.6\,GB/s from pageable memory.
@@ -449,7 +483,9 @@ batch, and a learned termination rule~\cite{li2020adaptive}.
 
 \subsection{Multi-GPU}
 Exact search scales near-linearly (Table~\ref{tab:multigpu}): $3.44\times$ on four GPUs at 4M vectors and
-$3.94\times$ at 16M, where per-GPU work is larger relative to fixed costs. Sharded results equal single-GPU results
+$3.94\times$ at 16M, where per-GPU work is larger relative to fixed costs. On four L40S GPUs (16M vectors, batch
+1,024) sharding scales $1.96\times$ and $3.90\times$ on two and four GPUs, and the host merge of per-shard results
+takes 0.40\,ms of a 392\,ms batch (0.1\%). Sharded results equal single-GPU results
 exactly. For exact search, sharding and replication do the same total work and scale alike; sharding additionally
 divides the memory per GPU.
 
@@ -474,9 +510,11 @@ code, and earlier versions passed on V100 and L40S. The REST service and the RAG
 cheap next to the occupancy the fused kernel gives up. Measuring both and choosing by batch size beat committing to
 either design.
 
-\textbf{GEMM and engineering depth matter.} Our kernels deliver a $10.3\times$ improvement over a naive baseline and
-agree with FAISS on recall everywhere, yet FAISS GPU is $5$--$8\times$ faster. Closing that gap would start with
-GEMM-based scoring and a fused, warp-level list scan with in-register selection.
+\textbf{Profile before optimising.} GEMM scoring alone gained 0.5\% because selection, not scoring, dominated; the
+IVF floor was not allocation (worth 1--8\%) but a coarse search running on a kernel that occupied a few SMs. Each
+round of measurement redirected the next change, and three rounds cut FAISS's lead from $5$--$8\times$ to
+$1.4$--$2.0\times$ for IVF-Flat. The remaining gap is in the scan itself (FAISS's interleaved list layout) and in
+FAISS's warp-level selection.
 
 \textbf{Capacity is not speed.} Both the trace study and the real cache show that skew can be exploited, but
 PCIe-backed lists are an order of magnitude slower than resident ones. The cache's value is graceful degradation
@@ -511,7 +549,8 @@ adaptive termination~\cite{li2020adaptive} motivates our (negative) probing stud
 
 \section{Limitations and threats to validity}\label{sec:limits}
 Experiments ran on a shared cluster, one job per node type, without repeated campaigns; differences of a few percent
-are within run-to-run variation (e.g.\ the batch-128 entries of Table~\ref{tab:batch}). The FAISS GPU comparison is on
+are within run-to-run variation (e.g.\ the batch-128 entries of Table~\ref{tab:batch}). The Phase 11 changes
+(Section~\ref{sec:gap}) were measured on A100 only. The FAISS GPU comparison is on
 an A100 only, because the pip wheel has no H100 kernels; WarpIndex itself is slower on that A100 than on the H100.
 Caching was evaluated with synthetic Zipf popularity over real probe traces, and the trace study models transfer
 times. Datasets are at most $\sim10^6$ vectors except the synthetic streaming and multi-GPU sets. Filtering uses 64
@@ -523,9 +562,10 @@ and attribute filters while staying exact where it claims to be: streaming keeps
 memory, the paged cache returns results identical to a resident index, in-scan prefiltering is exact at
 selectivity-independent cost, filter-aware probing doubles recall for rare labels and GPU re-ranking lifts IVF-PQ
 recall to 0.968 at $3.1\times$ the speed of host re-ranking. It also shows the limits of a from-scratch kernel stack:
-a fused kernel and adaptive probing did not pay off, the list cache extends capacity rather than speed, and FAISS GPU
-remains $5$--$8\times$ faster. The most promising next steps are GEMM-based scoring and a fused list scan,
-predictive cache admission (the Belady gap), compacted adaptive probing, OPQ for high-dimensional PQ, and graph
+a fused kernel and adaptive probing did not pay off and the list cache extends capacity rather than speed. Against FAISS
+GPU, three profiling-driven rounds took IVF-Flat from $5$--$8\times$ behind to $1.4$--$2.0\times$, and exact search to
+parity (FP32 GEMM) or $1.55\times$ ahead (TF32). The most promising next steps are an interleaved list layout with
+warp-level selection in the scan, predictive cache admission (the Belady gap), compacted adaptive probing, OPQ for high-dimensional PQ, and graph
 indexes for very selective filters.
 
 \section*{Acknowledgments}

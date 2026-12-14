@@ -48,22 +48,29 @@ what validates it. Summary:
 
 | Area | Status |
 |---|---|
-| Build, API, CPU/NumPy oracles, CUDA flat index (naive, tiled, bitonic, fused) | ✅ validated on V100, L40S, H100 (fused: GPU run pending) |
-| IVF-Flat, IVF-PQ, FP16 lists, reranking, adaptive probing, label filters, deletes | ✅ CPU references tested; ⚠️ GPU validation pending (campaign 2) |
-| Out-of-core streaming (RAM / NVMe tiers), multi-GPU sharding + replication | ⚠️ written, compiles in CI; GPU validation pending |
-| Cache-policy study (LRU/LFU/static/GDSF/Belady + prefetch) | ✅ simulator tested; real traces in campaign 2 |
-| Save/load, REST service with metrics, RAG demo, Python SDK | ✅ tested in CI (CPU) |
-| ANN-Benchmarks datasets, experiment suite with FAISS baselines, paper tooling | ✅ plumbing tested; measurements in campaign 2 |
+| Build, API, CPU/NumPy oracles, CUDA flat index (tiled, bitonic + pruned, fused, cuBLAS GEMM / TF32) | ✅ validated on V100, A100, L40S, H100 |
+| IVF-Flat (in-scan top-k, FP16 lists), IVF-PQ with GPU re-ranking, adaptive probing, label filters, filter-aware probing, deletes | ✅ validated on GPU |
+| Out-of-core streaming (pinned RAM / file tiers), paged GPU list cache, multi-GPU sharding + replication | ✅ validated on GPU |
+| Cache-policy study (LRU/LFU/static/GDSF/Belady + prefetch) | ✅ real SIFT1M probe traces |
+| Save/load, REST service with metrics, RAG demo, Python SDK | ✅ tested in CI and on a PACE GPU |
+| ANN-Benchmarks datasets, experiment suite with FAISS baselines, paper | ✅ seven PACE campaigns, results in `results/published/` |
 
-Measured on PACE ICE (H100 unless noted; details and caveats in
+Measured on PACE ICE (details, hardware and caveats in
 [docs/experiments/RESULTS_2026-12.md](docs/experiments/RESULTS_2026-12.md)):
 
-* Exact search kernels: 30.2 → 2.9 ms GPU time per 32-query batch at 1M × 128 (10.3× over Phase 0).
-* SIFT1M: IVF-Flat 78k QPS at recall@10 0.915 vs 10.3k QPS exact; FP16 lists halve GPU memory at equal recall;
-  IVF-PQ needs 48 MB instead of 524 MB.
-* Out-of-core: streaming 32M vectors from pinned RAM keeps 93% of resident throughput.
-* Multi-GPU: 3.44–3.94× on 4 H100s. Filtered search: exact at constant cost; 6.3× faster than postfiltering for rare filters.
-* Negative results kept: the fused Top-K kernel and adaptive probing did not beat simpler variants.
+* **Against FAISS GPU 1.14.1 on the same A100, equal recall (SIFT1M, batch 256):** IVF-Flat 147k QPS at
+  recall@10 0.915 vs 250k for FAISS (1.7x behind; 5.9x before Phase 11), 92k vs 140k at 0.966 (1.5x); exact search
+  29.5k QPS with `distance_kernel="gemm"` (= FAISS) and 45.8k with `"gemm_tf32"` (1.55x FAISS; recall 1.000 on SIFT1M,
+  0.979 on a clustered synthetic set).
+* Exact search kernels: 30.2 → 2.9 ms GPU time per 32-query batch at 1M × 128 on H100 (10.3× over Phase 0);
+  a per-query running bound in the top-k selection gives another 2.7× with the tiled kernel (A100, same run).
+* IVF-PQ: GPU re-ranking lifts recall from 0.721 to 0.968 at 3.1× the speed of host re-ranking (H100).
+* Filters: in-scan prefiltering is exact at constant cost; filter-aware probing doubles IVF recall for a 0.1% label
+  (0.393 → 0.784).
+* Out-of-core: streaming 32M vectors from pinned RAM keeps 93% of resident throughput (H100).
+* Multi-GPU: 3.44–3.94× on 4 H100s, 3.90× on 4 L40S; merging shard results costs 0.1% of a batch.
+* Negative results kept: adaptive probing did not beat fixed probing; the GPU list cache extends capacity, not speed
+  (about 10% of resident QPS at 40% capacity).
 
 ## Quick start (CPU)
 

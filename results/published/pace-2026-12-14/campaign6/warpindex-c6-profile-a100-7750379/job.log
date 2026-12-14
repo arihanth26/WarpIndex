@@ -1,0 +1,22 @@
+[20:33:58] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c6/results/pace/warpindex-c6-profile-a100-7750379/environment
+[20:33:58] BEGIN nsys_ivf-inscan: /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/nsys_profile.sh python /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/profile_ivf_vs_faiss.py --out /home/hice1/mjadhav6/scratch/WarpIndex-c6/results/pace/warpindex-c6-profile-a100-7750379/profiles --variant ivf-inscan --dataset sift-128-euclidean --nq 2000 --reps 2
+[20:38:58] END nsys_ivf-inscan: exit 0
+[20:38:58] BEGIN nsys_ivf-twopass: /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/nsys_profile.sh python /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/profile_ivf_vs_faiss.py --out /home/hice1/mjadhav6/scratch/WarpIndex-c6/results/pace/warpindex-c6-profile-a100-7750379/profiles --variant ivf-twopass --dataset sift-128-euclidean --nq 2000 --reps 2
+[20:43:52] END nsys_ivf-twopass: exit 0
+[20:43:52] BEGIN nsys_faiss-ivf: /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/nsys_profile.sh python /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/profile_ivf_vs_faiss.py --out /home/hice1/mjadhav6/scratch/WarpIndex-c6/results/pace/warpindex-c6-profile-a100-7750379/profiles --variant faiss-ivf --dataset sift-128-euclidean --nq 2000 --reps 2
+[20:48:46] END nsys_faiss-ivf: exit 0
+[20:48:46] BEGIN nsys_flat-tiled: /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/nsys_profile.sh python /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/profile_ivf_vs_faiss.py --out /home/hice1/mjadhav6/scratch/WarpIndex-c6/results/pace/warpindex-c6-profile-a100-7750379/profiles --variant flat-tiled --dataset sift-128-euclidean --nq 2000 --reps 2
+[20:53:32] END nsys_flat-tiled: exit 0
+[20:53:32] BEGIN nsys_flat-gemm: /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/nsys_profile.sh python /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/profile_ivf_vs_faiss.py --out /home/hice1/mjadhav6/scratch/WarpIndex-c6/results/pace/warpindex-c6-profile-a100-7750379/profiles --variant flat-gemm --dataset sift-128-euclidean --nq 2000 --reps 2
+[20:58:20] END nsys_flat-gemm: exit 0
+[20:58:20] BEGIN nsys_flat-gemm-tf32: /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/nsys_profile.sh python /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/profile_ivf_vs_faiss.py --out /home/hice1/mjadhav6/scratch/WarpIndex-c6/results/pace/warpindex-c6-profile-a100-7750379/profiles --variant flat-gemm-tf32 --dataset sift-128-euclidean --nq 2000 --reps 2
+[21:03:05] END nsys_flat-gemm-tf32: exit 0
+[21:03:05] BEGIN nsys_faiss-flat: /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/nsys_profile.sh python /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/profile_ivf_vs_faiss.py --out /home/hice1/mjadhav6/scratch/WarpIndex-c6/results/pace/warpindex-c6-profile-a100-7750379/profiles --variant faiss-flat --dataset sift-128-euclidean --nq 2000 --reps 2
+[21:07:55] END nsys_faiss-flat: exit 0
+[21:07:55] BEGIN nsys_flatbench_tiled: /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/nsys_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex-c6/build/c6-sm80/benchmarks/warpindex_flat_bench --device cuda:0 --kernel tiled --topk auto --n 1000000 --d 128 --nq 2048 --batch 256 --k 10 --warmup 1 --reps 2
+[21:08:01] END nsys_flatbench_tiled: exit 0
+[21:08:01] BEGIN nsys_flatbench_gemm: /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/nsys_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex-c6/build/c6-sm80/benchmarks/warpindex_flat_bench --device cuda:0 --kernel gemm --topk auto --n 1000000 --d 128 --nq 2048 --batch 256 --k 10 --warmup 1 --reps 2
+[21:08:05] END nsys_flatbench_gemm: exit 0
+[21:08:05] BEGIN nsys_flatbench_gemm_tf32: /home/hice1/mjadhav6/scratch/WarpIndex-c6/scripts/profiling/nsys_profile.sh /home/hice1/mjadhav6/scratch/WarpIndex-c6/build/c6-sm80/benchmarks/warpindex_flat_bench --device cuda:0 --kernel gemm_tf32 --topk auto --n 1000000 --d 128 --nq 2048 --batch 256 --k 10 --warmup 1 --reps 2
+[21:08:10] END nsys_flatbench_gemm_tf32: exit 0
+[21:08:10] profiles in /home/hice1/mjadhav6/scratch/WarpIndex-c6/results/pace/warpindex-c6-profile-a100-7750379/profiles (status 0)

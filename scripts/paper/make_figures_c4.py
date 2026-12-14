@@ -5,7 +5,7 @@
     python scripts/paper/make_figures_c4.py [--root results/published/pace-2026-12-13] [--out docs/paper/generated]
 
 Writes:
-  fig_faiss_gpu.pdf      SIFT1M recall vs QPS, WarpIndex vs FAISS GPU, both on one A100
+  fig_faiss_gpu.pdf      SIFT1M recall vs QPS on one A100: WarpIndex campaign 4 and 7 vs FAISS GPU
   fig_filter_aware.pdf   filtered IVF recall vs selectivity, before vs filter-aware (H100)
   fig_rerank.pdf         IVF-PQ recall vs QPS with and without GPU reranking (H100)
   fig_gist.pdf           GIST1M recall vs QPS: IVF-Flat FP32/FP16, IVF-PQ + rerank (H100)
@@ -54,17 +54,29 @@ def plot_lines(ax, groups, order=None):
             ax.plot([p[0] for p in pts], [p[1] for p in pts], marker="o", ms=3, lw=1.2, label=name)
 
 
-def fig_faiss_gpu(root, out, log):
-    src = f"{C4}/warpindex-c4-faiss-a100-7727978/exp/exp_ivf-sift-128-euclidean.json"
-    rows = [r for r in recs(root, src) if r.get("rerank", 0) == 0 and r["method"] != "faiss-ivf-pq-m16"
-            and r["method"] != "warpindex-ivf-pq-m16"]
-    g = series(rows, lambda r: r["method"].replace("warpindex", "WarpIndex").replace("faiss", "FAISS-GPU"))
+def fig_faiss_gpu(root, out, log, root7):
+    """SIFT1M on one A100: WarpIndex before (campaign 4) and after (campaign 7) vs FAISS GPU."""
+    before = f"{C4}/warpindex-c4-faiss-a100-7727978/exp/exp_ivf-sift-128-euclidean.json"
+    after = ("campaign7/warpindex-c7-faiss-a100-7751209/exp/"
+             "exp_ivf-sift-128-euclidean-warpindex-flat+warpindex-ivf-flat+faiss-flat+faiss-ivf-flat.json")
     fig, ax = plt.subplots(figsize=(5.2, 3.6))
-    plot_lines(ax, g)
+    groups = [("WarpIndex IVF-Flat, campaign 4", recs(root, before), "warpindex-ivf-flat", "--"),
+              ("WarpIndex IVF-Flat, campaign 7", recs(root7, after), "warpindex-ivf-flat", "-"),
+              ("FAISS GPU IVF-Flat", recs(root7, after), "faiss-ivf-flat", "-")]
+    for label, rows, meth, ls in groups:
+        pts = sorted((r["recall"], r["qps"]) for r in rows if r["method"] == meth)
+        ax.plot([p[0] for p in pts], [p[1] for p in pts], marker="o", ms=3, lw=1.2, ls=ls, label=label)
+    exact = [("WarpIndex exact (tiled), c7", "warpindex-flat", "s"), ("WarpIndex exact (GEMM TF32), c7",
+             "warpindex-flat-gemm-tf32", "^"), ("FAISS GPU exact", "faiss-flat", "D")]
+    rows7 = recs(root7, after)
+    for label, meth, mk in exact:
+        for r in rows7:
+            if r["method"] == meth:
+                ax.plot([r["recall"]], [r["qps"]], marker=mk, ms=5, ls="none", label=label)
     ax.set(xlabel="Recall@10", ylabel="QPS", yscale="log", title="SIFT1M on one A100: WarpIndex vs FAISS GPU")
     ax.grid(alpha=0.3)
     ax.legend(fontsize=6)
-    save(fig, out, "fig_faiss_gpu.pdf", log, [src])
+    save(fig, out, "fig_faiss_gpu.pdf", log, [before, "pace-2026-12-14/" + after])
 
 
 def fig_filter_aware(root, out, log):
@@ -134,11 +146,13 @@ def fig_gpu_cache(root, out, log):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--root", default="results/published/pace-2026-12-13")
+    p.add_argument("--root7", default="results/published/pace-2026-12-14", help="campaigns 5-7")
     p.add_argument("--out", default="docs/paper/generated")
     a = p.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
     log = []
-    for f in (fig_faiss_gpu, fig_filter_aware, fig_rerank, fig_gist, fig_gpu_cache):
+    fig_faiss_gpu(a.root, a.out, log, a.root7)
+    for f in (fig_filter_aware, fig_rerank, fig_gist, fig_gpu_cache):
         f(a.root, a.out, log)
     with open(os.path.join(a.out, "sources_c4.txt"), "w") as fh:
         fh.write("\n".join(log) + "\n")

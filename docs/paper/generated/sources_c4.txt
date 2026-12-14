@@ -1,4 +1,5 @@
 fig_faiss_gpu.pdf <- campaign4/warpindex-c4-faiss-a100-7727978/exp/exp_ivf-sift-128-euclidean.json
+fig_faiss_gpu.pdf <- pace-2026-12-14/campaign7/warpindex-c7-faiss-a100-7751209/exp/exp_ivf-sift-128-euclidean-warpindex-flat+warpindex-ivf-flat+faiss-flat+faiss-ivf-flat.json
 fig_filter_aware.pdf <- recovered/exp_filter-sift-128-euclidean.json
 fig_filter_aware.pdf <- campaign4/warpindex-c4-filter-7727974/exp/exp_filter-sift-128-euclidean.json
 fig_rerank.pdf <- campaign4/warpindex-c4-rerank-7727973/exp/exp_ivf-sift-128-euclidean-warpindex-ivf-pq.json

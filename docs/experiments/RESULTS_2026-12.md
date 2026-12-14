@@ -1,4 +1,4 @@
-# Measured results: campaigns 1-4 (PACE ICE, 2026-12-12/13)
+# Measured results: campaigns 1-7 (PACE ICE, 2026-12-12/14)
 
 Source data: `results/published/pace-2026-12-13/` (campaign-2 per-dataset
 files: `recovered/`; campaign 3: `campaign2/warpindex-c3-*`; campaign 4: `campaign4/`). All runs: one NVIDIA H100 80GB HBM3 unless
@@ -318,6 +318,39 @@ the main fixed cost. The two-pass scan gained 29-64% (larger buffers). The
 IVF coarse search over 4096 centroids also ran on the fused kernel (one block
 per 32 queries, a few SMs busy), the remaining suspect for the ~2 ms floor;
 addressed by the same change in campaign 7.
+
+## Campaign 7 (Phase 11 final, A100, commit 324161a)
+
+`topk="auto"` now means pruned bitonic selection everywhere (the fused kernel
+is explicit-only). That changes the default exact search and the IVF coarse
+search over 4096 centroids. All tests pass (9 CPU, 5 CUDA, 190 Python).
+
+**Before (campaign 4) and after (campaign 7), same A100 and harness, SIFT1M,
+2,000 queries, batch 256, k = 10** (FAISS GPU 1.14.1 measured in each run):
+
+| Method | Recall | Campaign 4 QPS | Campaign 7 QPS | FAISS GPU QPS | FAISS / WarpIndex, c4 -> c7 |
+|---|---|---|---|---|---|
+| exact, default (tiled) | 1.000 | 5,690 | 16,287 | 29,559 | 5.2x -> 1.8x |
+| exact, `distance_kernel="gemm"` | 1.000 | -- | 29,525 | 29,559 | 1.00x |
+| exact, `distance_kernel="gemm_tf32"` | 1.000 | -- | 45,788 | 29,559 | 0.65x |
+| IVF-Flat nprobe 16 | 0.819 | 53,272 | 211,027 | 411,896 | 7.7x -> 2.0x |
+| IVF-Flat nprobe 32 | 0.915 | 42,555 | 147,219 | 249,901 | 5.9x -> 1.7x |
+| IVF-Flat nprobe 64 | 0.966 | 27,411 | 92,109 | 140,349 | 5.1x -> 1.5x |
+| IVF-Flat nprobe 128 | 0.991 | -- | 52,244 | 74,465 | 1.4x |
+
+Within campaign 7: unpruned bitonic 6,007 and the fused kernel 6,177 QPS for
+exact search, so pruned selection is worth 2.7x with the tiled kernel (same
+run). With GEMM scoring, pruning and scratch reuse together took exact search
+from 5,715 (campaign 5) to 29,525 QPS; the two were not measured separately. IVF at nprobe 1 rose from 116,284 (campaign 6)
+to 340,151 QPS: the coarse search was the fixed cost. The synthetic set shows
+the same pattern (IVF nprobe 32: 143,679 vs FAISS 262,076, 1.8x; exact GEMM
+27,246 vs 29,539). TF32 keeps recall 1.000 on SIFT1M but 0.979 on the
+clustered synthetic set (near-ties), so it stays opt-in; the default stays the
+tiled kernel because it matches the CPU reference bit for bit.
+
+Gains by change (SIFT1M, IVF nprobe 32): in-scan top-k 42,547 -> 73,876
+(campaign 5); scratch reuse -> 74,974 (campaign 6); coarse search on pruned
+bitonic -> 147,219 (campaign 7).
 
 ## Phase 8
 

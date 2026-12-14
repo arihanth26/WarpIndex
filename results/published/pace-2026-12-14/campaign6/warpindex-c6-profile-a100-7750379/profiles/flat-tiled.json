@@ -1,0 +1,12 @@
+{
+ "variant": "flat-tiled",
+ "dataset": "sift-128-euclidean",
+ "nq": 2000,
+ "batch": 256,
+ "k": 10,
+ "nlist": 4096,
+ "nprobe": 32,
+ "qps": 6177.112105183889,
+ "recall": 1.0,
+ "note": "includes profiler overhead"
+}

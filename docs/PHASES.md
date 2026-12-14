@@ -64,7 +64,7 @@ On PACE everything is submitted by `scripts/pace/submit_campaign2.sh` (see scrip
 | GIST1M | 960-d evaluation of exact, IVF-Flat, FP16 and IVF-PQ (m = 64) | `c4-gist`: done |
 | FAISS GPU | WarpIndex vs FAISS GPU on A100 (pip FAISS has no sm_90 kernels) | `c4-faiss-a100`: done; FAISS GPU is 5-8x faster at equal recall (reported) |
 
-## Phase 11: closing the gap to FAISS GPU (campaigns 5-6 measured; campaign 7 pending)
+## Phase 11: closing the gap to FAISS GPU (done; campaigns 5-7)
 
 Campaign 4 measured FAISS GPU 5-8x faster than WarpIndex at equal recall on an
 A100. Two kernel changes target the two largest gaps; the previous paths stay
@@ -93,3 +93,9 @@ Campaign 6: pruned selection makes GEMM exact search 29,473 QPS (= FAISS GPU,
 adds 1-8% to IVF. Third round, awaiting campaign 7: `topk="auto"` = pruned
 bitonic everywhere (fused explicit-only), which also moves the IVF coarse
 search off the fused kernel. Submit with `bash scripts/pace/submit_campaign7.sh`.
+
+Campaign 7 (final): exact search 5,690 -> 16,287 QPS by default and 29,525
+(GEMM, = FAISS GPU) / 45,788 (TF32, 1.55x FAISS GPU) opt-in; IVF-Flat at
+nprobe 32 42,555 -> 147,219 QPS. FAISS GPU's lead at equal recall fell from
+5-8x to 1.4-2.0x for IVF-Flat (nprobe 16-128). Details:
+`docs/experiments/RESULTS_2026-12.md`, campaign 7.

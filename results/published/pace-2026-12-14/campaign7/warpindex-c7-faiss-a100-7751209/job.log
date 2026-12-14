@@ -1,0 +1,6 @@
+[21:14:35] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c7/results/pace/warpindex-c7-faiss-a100-7751209/environment
+[21:14:35] BEGIN 1_exp_ivf: python -m benchmarks.experiments.exp_ivf --out /home/hice1/mjadhav6/scratch/WarpIndex-c7/results/pace/warpindex-c7-faiss-a100-7751209/exp --device cuda:0 --methods warpindex-flat+warpindex-ivf-flat+faiss-flat+faiss-ivf-flat
+[21:19:24] END 1_exp_ivf: exit 0
+[21:19:24] BEGIN 2_exp_ivf: python -m benchmarks.experiments.exp_ivf --out /home/hice1/mjadhav6/scratch/WarpIndex-c7/results/pace/warpindex-c7-faiss-a100-7751209/exp --device cuda:0 --methods warpindex-flat+warpindex-ivf-flat+faiss-flat+faiss-ivf-flat --dataset sift-128-euclidean
+[21:24:11] END 2_exp_ivf: exit 0
+[21:24:11] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c7/results/pace/warpindex-c7-faiss-a100-7751209/exp)
