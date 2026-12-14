@@ -60,6 +60,24 @@ __device__ __forceinline__ float load_elem(const std::uint16_t* p, std::int64_t 
 // page_table[page_start[list] + i / kPageRows] * kPageRows + i % kPageRows.
 constexpr std::int64_t kPageRows = 64;
 
+// Moves staged pages into the cache arena: staging page j -> arena page
+// dst_page[j]. Lists are staged page-aligned with one host->device copy per
+// array, so a miss costs a few large copies instead of several per page.
+__global__ void scatter_pages_kernel(const std::int32_t* __restrict__ dst_page, std::int64_t d,
+                                     const float* __restrict__ s_vecs,
+                                     const std::int32_t* __restrict__ s_ranks,
+                                     const float* __restrict__ s_norms, float* __restrict__ a_vecs,
+                                     std::int32_t* __restrict__ a_ranks, float* __restrict__ a_norms) {
+  const std::int64_t src = static_cast<std::int64_t>(blockIdx.x) * kPageRows;
+  const std::int64_t dst = static_cast<std::int64_t>(dst_page[blockIdx.x]) * kPageRows;
+  const std::int64_t n = kPageRows * d;
+  for (std::int64_t i = threadIdx.x; i < n; i += blockDim.x) a_vecs[dst * d + i] = s_vecs[src * d + i];
+  for (std::int64_t i = threadIdx.x; i < kPageRows; i += blockDim.x) {
+    a_ranks[dst + i] = s_ranks[src + i];
+    if (s_norms != nullptr) a_norms[dst + i] = s_norms[src + i];
+  }
+}
+
 template <Metric M, typename T>
 __global__ void __launch_bounds__(kScanThreads)
     ivf_scan_kernel(const std::int32_t* __restrict__ page_start, const std::int32_t* __restrict__ page_table,
@@ -230,6 +248,11 @@ struct GpuIvfFlatIndex::Impl {
   std::vector<std::int32_t> page_start;    // nlist + 1: first page-table entry of each list
   std::vector<std::int32_t> h_page_table;  // per list page: arena page or -1
   DeviceBuffer<std::int32_t> d_page_start, d_page_table;
+  // Staging for misses (page-aligned lists), flushed by scatter_pages_kernel.
+  DeviceBuffer<float> s_vecs, s_norms;
+  DeviceBuffer<std::int32_t> s_ranks, d_stage_dst;
+  std::vector<std::int32_t> stage_dst;
+  std::size_t stage_pages = 0, stage_used = 0;
   std::vector<std::int32_t> free_pages;
   std::vector<char> resident, pinned;
   std::vector<std::uint64_t> last_use;
@@ -247,6 +270,7 @@ struct GpuIvfFlatIndex::Impl {
   void rebuild();
   void setup_cache();
   void load_list(std::size_t list, cudaStream_t s);
+  void flush_stage(cudaStream_t s);
   void evict_list(std::size_t list);
   bool make_room(std::size_t need_pages, const std::vector<char>& needed);
   void upload_labels();
@@ -355,6 +379,16 @@ void GpuIvfFlatIndex::Impl::setup_cache() {
   d_page_start.copy_from_host(page_start.data(), nlist + 1, 0, stream.get());
   h_page_table.assign(std::max<std::size_t>(total_list_pages, 1), -1);
   d_page_table = DeviceBuffer<std::int32_t>(h_page_table.size(), dev);
+  std::size_t max_lp = 1;
+  for (std::size_t l = 0; l < nlist; ++l) max_lp = std::max(max_lp, list_pages(l));
+  stage_pages = std::max(max_lp, std::min<std::size_t>(pages, 128));
+  const std::size_t srows = stage_pages * static_cast<std::size_t>(kPageRows);
+  s_vecs = DeviceBuffer<float>(srows * d(), dev);
+  s_norms = DeviceBuffer<float>(cosine() ? srows : 0, dev);
+  s_ranks = DeviceBuffer<std::int32_t>(srows, dev);
+  d_stage_dst = DeviceBuffer<std::int32_t>(stage_pages, dev);
+  stage_dst.assign(stage_pages, 0);
+  stage_used = 0;
   free_pages.resize(pages);
   for (std::size_t i = 0; i < pages; ++i) free_pages[i] = static_cast<std::int32_t>(pages - 1 - i);
   resident.assign(nlist, 0);
@@ -381,20 +415,33 @@ void GpuIvfFlatIndex::Impl::evict_list(std::size_t l) {
 // Copies list `l` into free pages (caller ensured enough are free).
 void GpuIvfFlatIndex::Impl::load_list(std::size_t l, cudaStream_t s) {
   const std::size_t beg = static_cast<std::size_t>(h_offsets[l]), len = sizes[l];
+  const std::size_t lp = list_pages(l);
+  if (stage_used + lp > stage_pages) flush_stage(s);
+  const std::size_t at = stage_used * static_cast<std::size_t>(kPageRows);
+  s_vecs.copy_from_host(h_vecs.ptr + beg * d(), len * d(), at * d(), s);
+  s_ranks.copy_from_host(h_ranks.ptr + beg, len, at, s);
+  if (cosine()) s_norms.copy_from_host(h_norms.ptr + beg, len, at, s);
   for (std::int32_t e = page_start[l]; e < page_start[l + 1]; ++e) {
     const std::int32_t pg = free_pages.back();
     free_pages.pop_back();
     h_page_table[static_cast<std::size_t>(e)] = pg;
-    const std::size_t first =
-        static_cast<std::size_t>(e - page_start[l]) * static_cast<std::size_t>(kPageRows);
-    const std::size_t cnt = std::min<std::size_t>(static_cast<std::size_t>(kPageRows), len - first);
-    const std::size_t dst = static_cast<std::size_t>(pg) * static_cast<std::size_t>(kPageRows);
-    a_vecs.copy_from_host(h_vecs.ptr + (beg + first) * d(), cnt * d(), dst * d(), s);
-    a_ranks.copy_from_host(h_ranks.ptr + beg + first, cnt, dst, s);
-    if (cosine()) a_norms.copy_from_host(h_norms.ptr + beg + first, cnt, dst, s);
+    stage_dst[stage_used++] = pg;
   }
   resident[l] = 1;
   cstats.bytes_h2d += len * (d() * sizeof(float) + sizeof(std::int32_t) + (cosine() ? sizeof(float) : 0));
+}
+
+// Scatters staged pages into the arena (same stream, so the staging buffer
+// is safely reused by later copies).
+void GpuIvfFlatIndex::Impl::flush_stage(cudaStream_t s) {
+  if (stage_used == 0) return;
+  d_stage_dst.copy_from_host(stage_dst.data(), stage_used, 0, s);
+  scatter_pages_kernel<<<static_cast<unsigned>(stage_used), 256, 0, s>>>(
+      d_stage_dst.data(), static_cast<std::int64_t>(d()), s_vecs.data(), s_ranks.data(),
+      cosine() ? s_norms.data() : nullptr, a_vecs.data(), a_ranks.data(),
+      cosine() ? a_norms.data() : nullptr);
+  WARPINDEX_CUDA_CHECK(cudaGetLastError());
+  stage_used = 0;
 }
 
 // Evicts resident, unneeded, unpinned lists (policy order) until `need_pages`
@@ -640,6 +687,7 @@ void GpuIvfFlatIndex::warm_cache(MatrixView queries, std::size_t nprobe) {
       ++im.pinned_count;
     }
   }
+  im.flush_stage(im.stream.get());
   im.stream.synchronize();
 }
 
@@ -778,6 +826,7 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
         const double sz = static_cast<double>(std::max<std::size_t>(im.sizes[l], 1) * d * sizeof(float));
         im.prio[l] = im.clock + im.freq[l] * (1.0 + 262144.0 / sz);
       }
+      im.flush_stage(s);
       im.d_page_table.copy_from_host(im.h_page_table.data(), im.h_page_table.size(), 0, s);
       ++im.cstats.chunks;
     }
@@ -864,6 +913,8 @@ IndexStats GpuIvfFlatIndex::stats() const {
   st.device_bytes = im.vecs.bytes() + im.vecs16.bytes() + im.norms.bytes() + im.list_beg.bytes() +
                     im.list_len.bytes() + im.list_ranks.bytes() + im.ids_by_rank.bytes() +
                     im.list_labels.bytes() + im.a_vecs.bytes() + im.a_norms.bytes() + im.a_ranks.bytes() +
+                    im.s_vecs.bytes() + im.s_norms.bytes() + im.s_ranks.bytes() + im.d_stage_dst.bytes() +
+                    im.d_page_start.bytes() + im.d_page_table.bytes() +
                     (im.coarse ? im.coarse->stats().device_bytes : 0);
   return st;
 }
