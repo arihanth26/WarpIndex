@@ -1,0 +1,2 @@
+[01:58:43] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c8/results/pace/warpindex-c8-tags-yfcc-a100-7754302/environment
+[01:58:43] BEGIN 1_exp_tags: python -m benchmarks.experiments.exp_tags --out /home/hice1/mjadhav6/scratch/WarpIndex-c8/results/pace/warpindex-c8-tags-yfcc-a100-7754302/exp --device cuda:0 --dataset yfcc-10M --max-queries 10000 --nlist 16384 --cuvs-max-queries 2000

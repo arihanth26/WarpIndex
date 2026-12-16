@@ -1,0 +1,10 @@
+[23:55:41] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c8/results/pace/warpindex-c8-corr-a100-7754300/environment
+[23:55:41] BEGIN build: /home/hice1/mjadhav6/scratch/WarpIndex-c8/scripts/pace/build_cuda.sh
+[23:56:08] END build: exit 0
+[23:56:08] BEGIN ctest_cpu: ctest --test-dir /home/hice1/mjadhav6/scratch/WarpIndex-c8/build/c8-sm80 -L cpu --output-on-failure
+[23:56:15] END ctest_cpu: exit 0
+[23:56:15] BEGIN ctest_cuda: ctest --test-dir /home/hice1/mjadhav6/scratch/WarpIndex-c8/build/c8-sm80 -L cuda --output-on-failure
+[23:56:30] END ctest_cuda: exit 0
+[23:56:30] BEGIN pytest: env PYTHONPATH=/home/hice1/mjadhav6/scratch/WarpIndex-c8/python:/home/hice1/mjadhav6/scratch/WarpIndex-c8 WARPINDEX_REFERENCE_CLI=/home/hice1/mjadhav6/scratch/WarpIndex-c8/build/c8-sm80/tests/warpindex_reference_cli python -m pytest -rs /home/hice1/mjadhav6/scratch/WarpIndex-c8/tests --junitxml=/home/hice1/mjadhav6/scratch/WarpIndex-c8/results/pace/warpindex-c8-corr-a100-7754300/pytest.xml
+[23:57:10] END pytest: exit 0
+[23:57:10] correctness status: 0 (logs in /home/hice1/mjadhav6/scratch/WarpIndex-c8/results/pace/warpindex-c8-corr-a100-7754300)

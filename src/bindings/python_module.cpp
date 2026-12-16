@@ -237,7 +237,7 @@ PYBIND11_MODULE(_warpindex, m) {
           },
           py::arg("queries"), py::arg("k"), py::arg("collect_timings") = false, py::arg("nprobe") = 0,
           py::arg("label_mask") = kAllLabels, py::arg("adaptive_ratio") = 0.0, py::arg("rerank") = 0,
-          py::arg("query_tags") = std::nullopt, py::arg("tag_exact_fraction") = 1e-3,
+          py::arg("query_tags") = std::nullopt, py::arg("tag_exact_fraction") = -1.0,
           py::arg("tag_aware_probing") = true)
       .def(
           "set_tags",

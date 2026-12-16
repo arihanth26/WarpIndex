@@ -1,0 +1,19 @@
+Internal ctest changing into directory: /home/hice1/mjadhav6/scratch/WarpIndex-c8/build/c8-sm80
+Test project /home/hice1/mjadhav6/scratch/WarpIndex-c8/build/c8-sm80
+    Start 10: test_cuda_device_buffer
+1/5 Test #10: test_cuda_device_buffer ..........   Passed    0.52 sec
+    Start 11: test_cuda_flat_index
+2/5 Test #11: test_cuda_flat_index .............   Passed    1.32 sec
+    Start 12: test_cuda_sharded
+3/5 Test #12: test_cuda_sharded ................   Passed    0.59 sec
+    Start 13: test_cuda_ivf
+4/5 Test #13: test_cuda_ivf ....................   Passed    1.32 sec
+    Start 14: test_cuda_phases
+5/5 Test #14: test_cuda_phases .................   Passed   11.20 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Label Time Summary:
+cuda    =  14.95 sec*proc (5 tests)
+
+Total Test time (real) =  14.97 sec

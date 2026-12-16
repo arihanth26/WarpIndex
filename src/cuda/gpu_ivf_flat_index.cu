@@ -371,9 +371,8 @@ __global__ void __launch_bounds__(kScanThreads)
   }
 }
 
-// Phase 12 exact path: block b answers tile query ex_q[b] from the rows of its
-// shortest tag posting list (list-order positions), writing kslot candidates
-// to probe segment 0 of that query (the IVF scan left all its segments empty).
+// Phase 12 exact path: answers tile query ex_q[e] from the rows of its shortest
+// tag posting list (list-order positions), split over up to nprobe blocks.
 template <Metric M, typename T>
 __global__ void __launch_bounds__(kScanThreads)
     tag_exact_kernel(const T* __restrict__ vecs, const float* __restrict__ norms,
@@ -392,12 +391,21 @@ __global__ void __launch_bounds__(kScanThreads)
     sr[i] = kScanNoRank;
   }
   __syncthreads();
-  const std::int64_t q = ex_q[blockIdx.x];
-  const std::int64_t beg = ex_beg[blockIdx.x];
+  // Block (p, e) scans part p of exact query e's posting list; parts use the
+  // query's probe segments (the scan left them empty), so the usual merge over
+  // nprobe * kslot candidates combines them.
+  const std::int64_t e = blockIdx.y, p = blockIdx.x;
+  const std::int64_t q = ex_q[e], len = ex_len[e];
+  std::int64_t nseg = (len + 1023) / 1024;  // about 1K rows per block, at most nprobe blocks
+  nseg = nseg < 1 ? 1 : (nseg > nprobe ? nprobe : nseg);
+  if (p >= nseg) return;  // segment already holds sentinels
+  const std::int64_t chunk = (len + nseg - 1) / nseg;
+  const std::int64_t lo = p * chunk, hi = lo + chunk < len ? lo + chunk : len;
+  const std::int64_t beg = ex_beg[e] + lo;
   auto row_of = [=](std::int64_t i) -> std::int64_t { return post_rows[beg + i]; };
-  select_best_rows<M>(row_of, ex_len[blockIdx.x], vecs, norms, list_ranks, queries + q * d,
+  select_best_rows<M>(row_of, hi > lo ? hi - lo : 0, vecs, norms, list_ranks, queries + q * d,
                       qnorms != nullptr ? qnorms[q] : 0.0f, d, kslot, labels, mask, tags, q, sk, sr);
-  const std::int64_t base = q * nprobe * kslot;
+  const std::int64_t base = (q * nprobe + p) * kslot;
   for (int i = threadIdx.x; i < kslot; i += blockDim.x) {
     out_k[base + i] = sk[i];
     out_r[base + i] = sr[i];
@@ -1160,12 +1168,30 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
         }
       }
       if (best < 0) continue;  // no tags in this query: unfiltered by tags
-      // Selectivity planner: few candidates -> exact over the shortest posting list.
-      if (est == 0 || params.tag_exact_fraction >= 1.0 || static_cast<double>(est) <= limit) {
-        exact[q] = 1;
-        ex_beg[q] = est > 0 ? im.h_post_ptr[static_cast<std::size_t>(best)] : 0;
-        ex_len[q] = est;
+      // Match estimate for the AND: sum over lists of the smallest per-list
+      // tag count (exact for one tag, an upper bound for several).
+      std::int64_t est_and = est;
+      if (t.size() > 1 && est > 0) {
+        est_and = 0;
+        const std::size_t b0 = static_cast<std::size_t>(im.h_tlc_ptr[static_cast<std::size_t>(best)]);
+        const std::size_t e0 = static_cast<std::size_t>(im.h_tlc_ptr[static_cast<std::size_t>(best) + 1]);
+        for (std::size_t j = b0; j < e0; ++j) {  // lists holding the rarest tag
+          std::int32_t c = im.h_tlc_cnt[j];
+          for (std::int32_t other : t) {
+            if (other != best && c > 0) c = std::min(c, im.tag_list_count(other, im.h_tlc_list[j]));
+          }
+          est_and += c;
+        }
       }
+      ex_beg[q] = est > 0 ? im.h_post_ptr[static_cast<std::size_t>(best)] : 0;
+      ex_len[q] = est;  // the exact path scans the shortest posting list
+      if (est_and == 0) {
+        exact[q] = 1;  // provably no match: empty result
+        ex_len[q] = 0;
+      } else if (params.tag_exact_fraction >= 0.0 &&
+                 (params.tag_exact_fraction >= 1.0 || static_cast<double>(est_and) <= limit)) {
+        exact[q] = 1;  // fixed selectivity threshold
+      }  // tag_exact_fraction < 0: cost-based, decided after probe selection
     }
   }
   const bool tag_aware = tagged && params.tag_aware_probing;
@@ -1211,6 +1237,21 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
     counts[q] = static_cast<std::int32_t>(::warpindex::detail::select_probes(
         metric, coarse.scores.data() + q * ncand, coarse.ids.data() + q * ncand, ncand, nprobe,
         params.adaptive_ratio, filtered ? &hist : nullptr, params.label_mask, probes.data() + q * nprobe));
+  }
+  if (tagged && params.tag_exact_fraction < 0.0) {
+    // Cost-based planner: answer exactly when the shortest posting list has no
+    // more rows than the lists IVF would scan (then exact is also cheaper).
+    for (std::size_t q = 0; q < nq; ++q) {
+      if (exact[q] || qtags[q * tstride] < 0) continue;
+      std::int64_t ivf_rows = 0;
+      for (std::int32_t p = 0; p < counts[q]; ++p) {
+        ivf_rows += static_cast<std::int64_t>(im.sizes[static_cast<std::size_t>(probes[q * nprobe + p])]);
+      }
+      if (ex_len[q] <= ivf_rows) {
+        exact[q] = 1;
+        counts[q] = 0;
+      }
+    }
   }
   if (tagged) im.upload_labels();  // the scan also drops deleted rows
 
@@ -1360,7 +1401,8 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
           d_exq.copy_from_host(ex_q.data(), ex_q.size(), 0, s);
           d_exb.copy_from_host(ex_b.data(), ex_b.size(), 0, s);
           d_exl.copy_from_host(ex_l.data(), ex_l.size(), 0, s);
-          tag_exact_kernel<MM><<<static_cast<unsigned>(ex_q.size()), kScanThreads, 0, s>>>(
+          const dim3 egrid(static_cast<unsigned>(np), static_cast<unsigned>(ex_q.size()), 1);
+          tag_exact_kernel<MM><<<egrid, kScanThreads, 0, s>>>(
               vec_ptr, bn, ranks, d_q.data(), qn, dd, kslot, np, im.d_post_rows.data(), d_exb.data(),
               d_exl.data(), d_exq.data(), lbl, params.label_mask, targs, d_ka.data(), d_ra.data());
         }

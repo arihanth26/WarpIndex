@@ -1,0 +1,41 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/hice1/mjadhav6/scratch/WarpIndex-c8
+configfile: pyproject.toml
+collected 197 items
+
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/integration/test_cpp_numpy_crosscheck.py . [  0%]
+...............                                                          [  8%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/integration/test_python_interface.py . [  8%]
+..                                                                       [  9%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_benchmarks.py . [ 10%]
+..............................                                           [ 25%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_caching.py . [ 25%]
+...                                                                      [ 27%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_experiments.py . [ 27%]
+........                                                                 [ 31%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_flat_index.py . [ 32%]
+.......s.                                                                [ 37%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_flat_index_cuda.py . [ 37%]
+........................................................................ [ 74%]
+.......                                                                  [ 77%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_ivf.py . [ 78%]
+........                                                                 [ 82%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_make_figures.py . [ 82%]
+                                                                         [ 82%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_phases.py . [ 83%]
+......s.                                                                 [ 87%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_rag_demo.py . [ 87%]
+                                                                         [ 87%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_reference.py . [ 88%]
+.................                                                        [ 96%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_server.py . [ 97%]
+.                                                                        [ 97%]
+../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_tags_cuda.py . [ 98%]
+...                                                                      [100%]
+
+- generated xml file: /home/hice1/mjadhav6/scratch/WarpIndex-c8/results/pace/warpindex-c8-corr-a100-7754300/pytest.xml -
+=========================== short test summary info ============================
+SKIPPED [1] ../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_flat_index.py:90: CUDA build
+SKIPPED [1] ../../../../../../home/hice1/mjadhav6/scratch/WarpIndex-c8/tests/python/test_phases.py:125: CUDA available: covered by the CUDA test
+======================= 195 passed, 2 skipped in 38.73s ========================

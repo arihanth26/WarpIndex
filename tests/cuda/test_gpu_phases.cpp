@@ -551,7 +551,13 @@ WI_TEST(gpu_ivf_tag_filters) {
       WI_CHECK(ex.scores == full.scores);
       WI_CHECK(ex.ids == full_aware.ids);
       const auto a4 = run(k, 4, 0.0, true), u4 = run(k, 4, 0.0, false), p4 = run(k, 4, 1e-2, true);
-      for (const SearchResult* r : {&ex, &full, &full_aware, &a4, &u4, &p4}) {
+      const auto c4 = run(k, 4, -1.0, true), c1 = run(k, 1, -1.0, true);  // cost-based planner
+      // The exact path splits long posting lists over up to nprobe blocks; the
+      // split must not change the result.
+      const auto ex1 = run(k, 1, 1.0, true);
+      WI_CHECK(ex1.ids == ex.ids);
+      WI_CHECK(ex1.scores == ex.scores);
+      for (const SearchResult* r : {&ex, &full, &full_aware, &a4, &u4, &p4, &c4, &c1}) {
         for (std::size_t q = 0; q < nq; ++q) {
           std::set<idx_t> seen;
           for (std::int64_t j = 0; j < k; ++j) {

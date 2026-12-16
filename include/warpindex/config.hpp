@@ -146,11 +146,14 @@ struct SearchParams {
   /// valid for the duration of the call. Needs tags set with set_tags().
   const std::int32_t* query_tags = nullptr;
   std::int64_t query_tag_stride = 0;
-  /// Selectivity planner: a tag-filtered query whose estimated match count
-  /// (its smallest tag posting list) is at most this fraction of the index is
-  /// answered exactly from that posting list instead of by IVF.
-  /// 0 = never (always IVF), >= 1 = always exact.
-  double tag_exact_fraction = 1e-3;
+  /// Selectivity planner. Negative (default) = cost-based: a tag-filtered
+  /// query is answered exactly from its shortest tag posting list when that
+  /// list has no more rows than the lists IVF would scan. >= 0 = fixed
+  /// threshold: exact when the estimated match count (sum over lists of the
+  /// smallest per-list tag count) is at most this fraction of the index;
+  /// 0 = never, >= 1 = always. Queries that provably match nothing return
+  /// empty results in every mode.
+  double tag_exact_fraction = -1.0;
   /// Probe only inverted lists that contain matching vectors (per-list tag
   /// counts; for several tags the smallest count is used as an upper bound).
   /// false = probe the nprobe nearest lists and filter inside them.

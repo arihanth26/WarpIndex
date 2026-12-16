@@ -1,0 +1,10 @@
+date_utc: 2026-12-15T01:58:40Z
+hostname: atl1-1-01-005-15-0.pace.gatech.edu
+slurm_job_id: 7754302
+slurm_job_partition: ice-gpu
+slurm_cpus_per_task: 16
+slurm_mem_per_node: 163840
+slurm_gpus: 0
+cuda_visible_devices: 0
+git_commit: e5a6d9b7432db52cbf17ff320df24dab74d64730
+git_dirty: 0

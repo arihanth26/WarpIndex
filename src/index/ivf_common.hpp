@@ -87,8 +87,8 @@ inline void validate_ivf_params(const SearchParams& p) {
     throw InvalidArgument("query_tags needs 1 <= query_tag_stride <= " + std::to_string(kMaxQueryTags) +
                           " (and stride 0 without tags)");
   }
-  if (!(p.tag_exact_fraction >= 0.0) || !std::isfinite(p.tag_exact_fraction)) {
-    throw InvalidArgument("tag_exact_fraction must be a finite value >= 0");
+  if (!std::isfinite(p.tag_exact_fraction)) {
+    throw InvalidArgument("tag_exact_fraction must be finite (negative = cost-based planner)");
   }
 }
 

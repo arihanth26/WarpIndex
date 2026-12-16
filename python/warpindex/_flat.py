@@ -128,7 +128,7 @@ class _IndexBase:
     # ----------------------------------------------------------------- search
     def search(self, queries, k: int, *, collect_timings: bool = False, nprobe: Optional[int] = None,
                labels: Optional[Iterable[int]] = None, label_mask: Optional[int] = None,
-               adaptive_ratio: float = 0.0, rerank: int = 0, tags=None, tag_exact_fraction: float = 1e-3,
+               adaptive_ratio: float = 0.0, rerank: int = 0, tags=None, tag_exact_fraction: float = -1.0,
                tag_aware: bool = True) -> Tuple[np.ndarray, np.ndarray]:
         """Return ``(scores, ids)`` of shape ``(nq, k)``.
 
@@ -140,7 +140,8 @@ class _IndexBase:
         labels. IVF indexes also accept ``nprobe`` and ``adaptive_ratio``;
         IVF-PQ accepts ``rerank``. GPU IVF-Flat accepts ``tags``: an
         ``(nq, T)`` int array (T <= 4, -1 = unused) of tags each result must
-        carry (AND), with ``tag_exact_fraction`` (selectivity planner) and
+        carry (AND), with ``tag_exact_fraction`` (selectivity planner:
+        negative = cost-based, else a fixed match fraction) and
         ``tag_aware`` (probe only lists holding matches); see set_tags.
         ``collect_timings=True`` (CUDA) stores
         CUDA-event phase timings in ``self.last_timings``.

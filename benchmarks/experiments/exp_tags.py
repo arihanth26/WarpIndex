@@ -5,7 +5,8 @@
     python -m benchmarks.experiments.exp_tags --out DIR --dataset yfcc-10M [--max-queries 10000]
 
 Methods (all on one GPU, same nlist / nprobe / k / batches):
-  warpindex-planner   tag-aware probing + exact path for rare predicates (tag_exact_fraction)
+  warpindex-planner   tag-aware probing + cost-based exact path (default planner)
+  warpindex-planner-f<x> the same with a fixed selectivity threshold x (--exact-fraction)
   warpindex-aware     tag-aware probing only (no exact path)
   warpindex-unaware   prefiltered IVF: nprobe nearest lists, predicate checked in the scan
   warpindex-exact     every query answered from its smallest posting list (exact)
@@ -106,12 +107,13 @@ def run_mode(a, rec: Recorder) -> None:
     nprobes = [int(x) for x in a.nprobes.split(",")]
     want = None if a.methods == "all" else set(a.methods.replace("+", ",").split(","))
     on = lambda name: want is None or any(name.startswith(w) for w in want)  # noqa: E731
+    family = lambda prefix: want is None or any(w.startswith(prefix) or prefix.startswith(w) for w in want)  # noqa: E731
     common = {"dataset": wl.name, "n": n, "d": d, "k": a.k, "nlist": nlist, "batch": a.batch,
               "sel_median": float(np.median(sel))}
     gpu = a.device.startswith("cuda") and cuda_available()
     ids = np.arange(n, dtype=np.int64)
 
-    if gpu and any(on(m) for m in ("warpindex",)):
+    if gpu and family("warpindex"):
         import warpindex
         t = time.perf_counter()
         ix = warpindex.IVFFlatIndex(d, wl.metric, a.device, nlist=nlist)
@@ -123,8 +125,9 @@ def run_mode(a, rec: Recorder) -> None:
         def wi(npb, frac, aware):
             return lambda q, t: ix.search(q, a.k, nprobe=npb, tags=t, tag_exact_fraction=frac, tag_aware=aware)[1]
 
-        variants = [("warpindex-planner", a.exact_fraction, True), ("warpindex-aware", 0.0, True),
-                    ("warpindex-unaware", 0.0, False)]
+        variants = [("warpindex-planner", -1.0, True),
+                    (f"warpindex-planner-f{a.exact_fraction:g}", a.exact_fraction, True),
+                    ("warpindex-aware", 0.0, True), ("warpindex-unaware", 0.0, False)]
         for name, frac, aware in variants:
             if not on(name):
                 continue
@@ -153,10 +156,10 @@ def run_mode(a, rec: Recorder) -> None:
                     evaluate(rec, dict(common, method=f"warpindex-postfilter-x{f}", params=f"nprobe={npb}",
                                        nprobe=npb, build_s=build), postfilter(npb, kk), wl, sel, a)
         del ix
-    elif any(on(m) for m in ("warpindex",)):
+    elif family("warpindex"):
         rec.run(dict(common, method="warpindex", params="-"), lambda: (_ for _ in ()).throw(Skip("needs a CUDA GPU")))
 
-    if on("cuvs"):
+    if family("cuvs"):
         try:
             import cupy as cp
             from cuvs.neighbors import brute_force, filters, ivf_flat
