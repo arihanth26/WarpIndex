@@ -1,0 +1,25 @@
+\begin{table}[t]
+\centering
+\caption{SIFT1M with 200 synthetic tags (popularity $0.5$ to $10^{-5}$), 1{,}000 queries per mode, A100.
+Cells: recall@10 / queries per second.}
+\label{tab:synth}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{l r c c c c}
+\toprule
+Tags & $n_{\text{p}}$ & Planner & Fixed $10^{-3}$ & Prefiltered & cuVS IVF \\
+\midrule
+indep. & 32 & 0.909/52.0k & 0.853/94.3k & 0.440/177.5k & 0.424/3.8k \\
+ & 64 & 0.965/29.1k & 0.922/65.1k & 0.539/118.1k & 0.524/3.8k \\
+& \multicolumn{5}{l}{\footnotesize best post-filter 0.337/386; cuVS brute force 0.986/2.1k} \\
+\midrule
+corr. & 32 & 0.955/56.7k & 0.941/90.3k & 0.758/170.4k & 0.735/3.8k \\
+ & 64 & 0.980/29.5k & 0.972/61.7k & 0.823/113.9k & 0.802/3.8k \\
+& \multicolumn{5}{l}{\footnotesize best post-filter 0.723/424; cuVS brute force 0.963/2.2k} \\
+\midrule
+anti & 32 & 0.254/30.4k & 0.591/44.2k & 0.055/193.1k & 0.029/3.7k \\
+ & 64 & 0.479/17.0k & 0.705/27.3k & 0.078/131.3k & 0.051/3.7k \\
+& \multicolumn{5}{l}{\footnotesize best post-filter 0.028/438; cuVS brute force 0.965/2.2k} \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,4 @@
+[09:44:31] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c10/results/pace/warpindex-c10-tags-yfcc-a100-8137551/environment
+[09:44:31] BEGIN 1_exp_tags: python -m benchmarks.experiments.exp_tags --out /home/hice1/mjadhav6/scratch/WarpIndex-c10/results/pace/warpindex-c10-tags-yfcc-a100-8137551/exp --device cuda:0 --dataset yfcc-10M --max-queries 10000 --nlist 16384 --cuvs-max-queries 2000 --methods warpindex-planner+warpindex-aware+warpindex-unaware+warpindex-exact+cuvs
+[09:51:30] END 1_exp_tags: exit 0
+[09:51:30] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c10/results/pace/warpindex-c10-tags-yfcc-a100-8137551/exp)

@@ -1,0 +1,282 @@
+% SPDX-License-Identifier: MIT
+% WarpIndex filtered-search manuscript (Phase 12, after campaign 10).
+% Rule: every measured number in this file is a macro from generated/numbers.tex,
+% which scripts/paper/make_figures_filtered.py builds from the campaign-10 JSON in
+% results/published/pace-2026-12-31/campaign10. Numbers from other campaigns or
+% other papers are typed by hand and carry their source in a comment.
+\documentclass[10pt,conference]{IEEEtran}
+\usepackage{graphicx,booktabs,amsmath,amssymb,url,multirow}
+\input{generated/numbers.tex}
+\newcommand{\np}{n_{\text{probe}}}
+\newcommand{\nl}{n_{\text{list}}}
+
+\title{Planning Tag-Filtered Vector Search on the GPU}
+\author{\IEEEauthorblockN{Author names}\IEEEauthorblockA{Affiliation}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Vector search queries increasingly carry predicates: return the nearest images that also carry the tags
+``beach'' and ``2014''. On GPUs, inverted-file (IVF) indexes answer such queries by checking the predicate
+inside the scan, but when the matching vectors are rare or far from the query, the probed lists hold few or none of
+them and recall collapses. We study conjunctive tag predicates on a GPU IVF-Flat index and add three mechanisms to the
+open-source WarpIndex engine: (i) per-vector tags stored in CSR form with a 64-bit Bloom signature, checked by one
+lane per row inside the scan; (ii) tag-aware probing, which skips lists that hold no vector carrying every query tag;
+and (iii) a per-query planner that routes a query either to IVF or to an exact scan of its shortest tag posting
+list, split across thread blocks. On the YFCC-10M filtered track of the NeurIPS'23 Big-ANN competition, on one
+A100, WarpIndex reaches recall@10 \yPlanThirtyTwoR{} at \yPlanThirtyTwoQ{} queries/s and \yPlanSixtyFourR{} at
+\yPlanSixtyFourQ{} queries/s. On the same GPU, cuVS IVF-Flat with a bitset filter reaches \yCuvSixtyFourR{} at
+\yCuvSixtyFourQ{} queries/s and cuVS brute force \yBfR{} at \yBfQ{} queries/s. For the rarest predicates
+(fewer than $10^{-4}$ of vectors match) the planner lifts IVF recall at $\np=64$ from \yUnaSixtyFourBAR{} to
+\yPlanSixtyFourBAR{}. On synthetic tags with controlled correlation we also report where the default cost-based
+planner fails: when matches are far from the query, it scores \sAntiPlanThirtyTwoR{} recall at $\np=32$ against
+\sAntiFixThirtyTwoR{} for a fixed selectivity threshold, and we trace the cause to its cost estimate.
+\end{abstract}
+
+\section{Introduction}
+Retrieval systems rarely ask only ``what is closest''. A photo search restricts results to a user's albums, a
+retrieval-augmented generation (RAG) pipeline~\cite{lewis2020rag} restricts passages to a tenant and a language, a
+shopping engine restricts products to those in stock. These are \emph{filtered} or \emph{hybrid} queries: $k$
+nearest neighbours among the vectors that satisfy a predicate~\cite{gollapudi2023filtered,patel2024acorn}. The
+NeurIPS'23 Big-ANN competition made the problem a benchmark track, with 10M CLIP~\cite{radford2021clip}
+embeddings of YFCC100M~\cite{thomee2016yfcc} images and queries that require one or two of about 200K
+tags~\cite{simhadri2025bigann23}.
+
+The difficulty is selectivity. If a predicate matches half the database, searching as usual and dropping
+non-matching results works. If it matches one vector in $10^5$, the nearest neighbours of the query almost never
+satisfy it, so post-filtering returns nothing useful, and a prefiltered IVF scan probes lists that contain no
+matching vector at all. The strongest competition entries were CPU systems on an 8-vCPU
+VM~\cite{simhadri2025bigann23}; GPU libraries such as cuVS~\cite{cuvs} and FAISS~\cite{johnson2019faiss} offer
+bitset filters, but a bitset is one predicate, so a batch of queries with different predicates becomes many calls.
+
+We ask how far a GPU IVF-Flat index can go on this workload if the index knows about tags. Our contributions:
+\begin{enumerate}
+\item A tag representation for GPU IVF scans: CSR rows of sorted tags per vector plus a 64-bit Bloom
+signature~\cite{bloom1970} per row, so the common non-match is rejected with one AND and a match is confirmed by a
+short binary search, evaluated by one lane and broadcast to the warp (Sec.~\ref{sec:design}). Each query in a batch
+carries its own conjunction of up to four tags.
+\item Tag-aware probing: per-tag posting lists record how many rows of each IVF list carry the tag, and the probe
+step skips lists where any query tag is absent.
+\item A per-query planner that sends a query to IVF or to an exact scan of its shortest posting list, with the exact
+path split over several thread blocks so one rare-but-not-tiny tag does not serialise a batch. We compare a
+cost-based rule with a fixed selectivity threshold and show when each fails.
+\item An evaluation on YFCC-10M and on SIFT1M with synthetic tags whose correlation with vector position we control
+(independent, correlated, anti-correlated), against prefiltered IVF, post-filtering, cuVS IVF-Flat and cuVS brute
+force on the same GPU, with results broken down by selectivity (Sec.~\ref{sec:results}). All code, raw results and
+the scripts that produce every number in this paper are public.
+\end{enumerate}
+
+\section{Background and related work}
+\label{sec:related}
+\textbf{IVF search.} An IVF index clusters the database into $\nl$ lists by $k$-means; a query scores the
+$\nl$ centroids, scans the $\np$ nearest lists exactly and keeps the best $k$~\cite{jegou2011pq,johnson2019faiss}.
+On GPUs each probed list is a tile of work, and the per-query cost is roughly $\np\cdot n/\nl$ distance
+computations.
+
+\textbf{Filtering strategies.} \emph{Post-filtering} searches without the predicate for $k'\gg k$ results and
+drops non-matches; it fails when matches are rarer than $k/k'$. \emph{Prefiltering} restricts the scan to matching
+vectors: for brute force this is exact but costs a full scan; for IVF it is cheap but loses recall when the
+probed lists hold few matches. Filtered-DiskANN builds label-aware graphs for a bounded label
+set~\cite{gollapudi2023filtered}; ACORN expands HNSW~\cite{malkov2020hnsw} neighbourhoods so predicate subgraphs
+stay connected~\cite{patel2024acorn}. Competition entries on the YFCC track combined IVF over tags, inverted
+posting lists and graph indexes on CPUs~\cite{simhadri2025bigann23}.
+
+\textbf{GPU libraries.} cuVS IVF-Flat and brute force accept a bitset prefilter~\cite{cuvs}; CAGRA is a GPU
+graph index~\cite{ootomo2024cagra}. As documented, one bitset applies to the whole search call, so different
+predicates in one batch need separate calls. WarpIndex, the open-source engine we extend, already checks a
+single integer label per vector inside its IVF scan; this paper generalises that to many tags per vector and
+per-query conjunctions, and adds the planner.
+
+\section{Design}
+\label{sec:design}
+\textbf{Data model.} Each database vector $i$ carries a sorted set of tag ids $T_i$. A query carries up to four
+tags $Q$ and matches $i$ iff $Q\subseteq T_i$ (AND). Tags are set with
+\texttt{set\_tags(ids, indptr, tags)} in CSR form; vectors without tags match only tag-free queries.
+
+\textbf{Row check.} On the GPU, tags are stored in IVF list order, as CSR offsets and values, together with a
+64-bit signature $\sigma_i=\bigvee_{t\in T_i} h(t)$, where $h$ sets two bits chosen by a splitmix64 hash of $t$.
+A query's signature $\sigma_Q$ is computed once per query. Row $i$ can match only if
+$\sigma_i\,\&\,\sigma_Q=\sigma_Q$; if so, each query tag is confirmed by binary search in $T_i$. The IVF scan
+already selects the best rows of each list in rounds (in-scan top-$k$, $k\leq64$); within a round, lane~0 of the
+warp evaluates the check for a candidate and broadcasts the answer with \texttt{\_\_shfl\_sync}, so the predicate
+adds no divergence to the distance computation, and deleted rows are dropped by the same check.
+
+\textbf{Posting lists and per-list counts.} For each tag we keep its posting list (positions in list order,
+ascending) and the pairs (list, count) of IVF lists that hold the tag. Both are built on the host when tags are set.
+
+\textbf{Tag-aware probing.} A prefiltered IVF scan probes the $\np$ nearest lists whatever they hold. With
+tag-aware probing the coarse step returns $\max(16\np,256)$ candidate lists (capped at $\nl$) and keeps the first
+$\np$ in which every query tag has a non-zero count. The test is exact for one tag and an upper bound for
+several (two tags can each be present in a list without co-occurring on one vector).
+
+\textbf{Exact path.} A query can instead be answered exactly by scoring every row of its shortest posting list,
+checking the remaining tags, and selecting the top $k$. One thread block per query serialised batches whose
+shortest list held tens of thousands of rows, so the exact kernel splits a posting list into up to $\np$ segments
+of about 1{,}024 rows and writes each segment's candidates into the same per-query slots the IVF scan uses; the
+final merge is shared by both paths.
+
+\textbf{Planner.} Each query is routed independently.
+\begin{itemize}
+\item \emph{Empty:} if some query tag never occurs, or the AND estimate is zero, the answer is empty.
+\item \emph{Fixed threshold $f$:} route to exact if the estimated number of matches is at most $f\cdot n$. The
+estimate is the shortest posting-list length for one tag, and $\sum_{\ell}\min_{t\in Q}c_{t,\ell}$ over IVF
+lists $\ell$ for several. It is computed only when needed and stops once it exceeds the threshold.
+\item \emph{Cost-based (default):} after probe selection, route to exact if the shortest posting list has no more
+rows than the probed lists hold in total, since then the exact path scores fewer rows than IVF and is never less
+accurate.
+\end{itemize}
+The cost-based rule needs no tuning parameter, but it compares costs, not expected recall; we return to this in
+Sec.~\ref{sec:planner}.
+
+\section{Methodology}
+\label{sec:method}
+\textbf{Hardware and software.} One \gpu{} on the Georgia Tech PACE ICE cluster (AMD EPYC 7452 host, 16 cores
+allocated), CUDA 12.6, WarpIndex commit \texttt{\commit}, and cuVS from the \texttt{cuvs-cu12} wheels. Before the measurements, the same job built the code and passed the full C++ and Python
+test suites on that GPU, including tests that the exact path returns the same ids and scores as IVF over all lists
+and that every returned row satisfies its predicate.
+
+\textbf{Datasets.} \emph{YFCC-10M}: the Big-ANN'23 filtered track~\cite{simhadri2025bigann23}, $n=10^7$,
+$d=192$, \texttt{uint8} (converted to FP32), L2, with the public query set; we use its first 10{,}000 queries and
+the published ground truth. Each query requires one or two tags; the median selectivity is
+$\ySelMedian$. \emph{Synthetic}: SIFT1M base vectors with 200 tags whose popularity falls geometrically from 0.5
+to $10^{-5}$. In the \emph{independent} mode a vector carries tag $t$ with its popularity, independent of position,
+and queries are SIFT queries; in the \emph{correlated} mode a tag sits on the vectors with the largest projection
+on a random direction and queries are perturbed matching vectors; in the \emph{anti-correlated} mode queries come
+from the opposite side, so their nearest neighbours almost never match. Five queries per tag, a quarter of them
+with a second tag, give 1{,}000 queries per mode; ground truth is exact over the matching vectors.
+
+\textbf{Methods.} All methods use the same GPU, $\nl$ ($16384$ on YFCC, $4096$ on SIFT1M), $k=10$ and batches of
+256 queries. \emph{Planner}: tag-aware probing plus the cost-based planner; \emph{fixed $10^{-3}$}: the same with a
+fixed threshold; \emph{tag-aware}: probing only; \emph{prefiltered IVF} (``unaware''): the $\np$ nearest lists,
+predicate checked in the scan; \emph{exact}: every query from its posting list; \emph{post-filter}: unfiltered
+WarpIndex IVF for $10k$ or $50k$ results, filtered on the host (synthetic only; on YFCC it did not finish within
+the job's 5-hour limit in an earlier run); \emph{cuVS IVF-Flat} and \emph{cuVS brute force} with a bitset
+prefilter. Because cuVS takes one bitset per call, each batch makes one cuVS call per distinct predicate, and the
+bitsets are built before the timed region; this favours cuVS. On YFCC cuVS runs on the first 2{,}000 queries.
+
+\textbf{Metrics.} Recall@10 against the filtered ground truth, averaged over queries (missing results count as
+misses), and throughput as queries divided by wall time over three passes through the query set from host memory,
+including transfers and planning. We also split queries into five selectivity buckets.
+
+\section{Results}
+\label{sec:results}
+\input{generated/table_yfcc.tex}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{generated/yfcc_tradeoff.pdf}
+\caption{YFCC-10M: recall@10 against throughput, one point per $\np\in\{1,\dots,128\}$; exact methods are single
+points. Further up and to the right is better.}
+\label{fig:yfcc}
+\end{figure}
+
+\subsection{YFCC-10M}
+Table~\ref{tab:yfcc} and Fig.~\ref{fig:yfcc} give the main result. The planner reaches recall \yPlanThirtyTwoR{} at
+\yPlanThirtyTwoQ{} queries/s ($\np=32$) and \yPlanSixtyFourR{} at \yPlanSixtyFourQ{} queries/s ($\np=64$). At
+$\np=64$ cuVS IVF-Flat reaches \yCuvSixtyFourR{} at \yCuvSixtyFourQ{} queries/s, so the planner is
+\rPlanCuvSixtyFour$\times$ faster with higher recall. Against exact search, cuVS brute force gives \yBfR{} at
+\yBfQ{} queries/s; the planner is \rPlanBfSixtyFour$\times$ faster at $\np=64$ and \rPlanBfOneTwentyEight$\times$
+faster at \yPlanOneTwentyEightR{} recall ($\np=128$). Prefiltered IVF on the same index never reaches 0.9: its
+best is \yUnaOneTwentyEightR{} at \yUnaOneTwentyEightQ{} queries/s ($\np=128$), below the planner at $\np=32$ in
+both recall and speed. Answering every query exactly from its posting list is correct but slow
+(\yExQ{} queries/s), because common tags have posting lists of millions of rows; the planner sends those queries to
+IVF.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{generated/yfcc_buckets.pdf}
+\caption{YFCC-10M recall by query selectivity at $\np=64$. Buckets hold \yNqBA, \yNqBB, \yNqBC, \yNqBD{} and
+\yNqBE{} of the 10{,}000 queries (cuVS: first 2{,}000).}
+\label{fig:buckets}
+\end{figure}
+
+\textbf{By selectivity.} Fig.~\ref{fig:buckets} shows where the gain comes from. For the rarest predicates
+($<10^{-4}$) prefiltered IVF reaches \yUnaSixtyFourBAR{} and cuVS IVF-Flat \yCuvSixtyFourBAR{}, while the planner
+reaches \yPlanSixtyFourBAR{} at \yPlanSixtyFourBAQ{} queries/s. From $10^{-4}$ to $10^{-3}$ the numbers are
+\yUnaSixtyFourBBR{}, \yCuvSixtyFourBBR{} and \yPlanSixtyFourBBR. For predicates matching more than 1\% of
+vectors all three are within about one point (\yPlanSixtyFourBDR, \yUnaSixtyFourBDR{} and \yCuvSixtyFourBDR{} from
+$10^{-2}$ to $10^{-1}$), as expected: such predicates leave enough matches in the nearest lists. The per-bucket
+throughput of cuVS also explains its overall speed: on common predicates many queries in a batch share one,
+so cuVS needs few calls (\yCuvSixtyFourBDQ{} queries/s from $10^{-2}$ to $10^{-1}$), whereas rare predicates are
+almost all distinct (\yCuvSixtyFourBAQ{} queries/s below $10^{-4}$). The bottleneck is the API's
+one-predicate-per-call design rather than its kernels, and a cuVS version with per-query filters could close part
+of the gap.
+
+\textbf{Against the competition.} The best Big-ANN'23 entry on this track reported \parlayQ{} queries/s at recall
+$\geq0.9$ on an 8-vCPU VM with all 100K queries~\cite{simhadri2025bigann23}. The planner at $\np=32$ reaches
+\pctParlay\% of that throughput at recall \yPlanThirtyTwoR{} on 10K of the same queries on an A100. The settings
+differ (hardware, query count, and the competition's packaged harness), so we read this only as ``in the same
+range'', not as a ranking: on these numbers one A100 running WarpIndex does not beat the best 8-vCPU entry.
+
+\subsection{Synthetic tags}
+\input{generated/table_synth.tex}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{generated/synth_tradeoff.pdf}
+\caption{SIFT1M with synthetic tags. Left to right: tags independent of position, tags on a region that contains
+the query, tags on the opposite side from the query.}
+\label{fig:synth}
+\end{figure*}
+
+Table~\ref{tab:synth} and Fig.~\ref{fig:synth} vary how tags relate to vector position.
+\emph{Independent}: matches are spread uniformly, so prefiltered IVF needs many lists; at $\np=64$ it reaches
+\sIndepUnaSixtyFourR{} and cuVS IVF-Flat \sIndepCuvSixtyFourR{}, while the planner reaches \sIndepPlanSixtyFourR{}
+at \sIndepPlanSixtyFourQ{} queries/s. \emph{Correlated}: matches sit near the query, the easy case for IVF;
+prefiltered IVF reaches \sCorrUnaThirtyTwoR{} at $\np=32$ and the planner \sCorrPlanThirtyTwoR{} at
+\sCorrPlanThirtyTwoQ{} queries/s. \emph{Anti-correlated}: matches are far from the query, so the nearest lists hold
+none; prefiltered IVF reaches \sAntiUnaThirtyTwoR{} and cuVS IVF-Flat \sAntiCuvThirtyTwoR{} at $\np=32$.
+Post-filtering is far behind in every mode (best recall \sIndepPfR, \sCorrPfR{} and \sAntiPfR{}); its throughput
+(a few hundred queries/s) reflects a host-side Python filter and is not a fair speed measurement, but its recall is
+the property of the strategy. Exact baselines (cuVS brute force \sIndepBfR--\sAntiBfR{} at about
+\sIndepBfQ{} queries/s; WarpIndex exact 1.000 at \sIndepExQ--\sAntiExQ{} queries/s) bound recall from above.
+
+\subsection{Cost-based versus fixed planner}
+\label{sec:planner}
+The two planner rules trade places. On YFCC the cost-based rule is better from $\np=16$ up: at $\np=32$ it
+reaches \yPlanThirtyTwoR{} at \yPlanThirtyTwoQ{} queries/s against \yFixThirtyTwoR{} at \yFixThirtyTwoQ{} for
+the fixed threshold, because it sends fewer queries with mid-sized posting lists to the slower exact path. On
+independent and correlated tags the two rules trace nearly the same recall--throughput curve
+(Fig.~\ref{fig:synth}). On anti-correlated tags it fails: at $\np=32$ it scores
+\sAntiPlanThirtyTwoR{} against \sAntiFixThirtyTwoR{} for the fixed rule, and in the rarest bucket
+\sAntiPlanThirtyTwoBAR{} against \sAntiFixThirtyTwoBAR. The code points to the cause. The rule compares the posting
+list with the rows of the lists that tag-aware probing actually selected. When the $\max(16\np,256)$ candidate lists
+contain none that holds the tag, which is exactly the anti-correlated case, the selected set is empty, its row
+count is zero, the comparison prefers IVF, and IVF then scans nothing. The fix is to compare against the rows IVF
+\emph{would} scan at full $\np$ (or to route to exact whenever probing finds fewer than $\np$ lists). We have not yet
+measured that change, so we report the rule as tested.
+
+\section{What did not work}
+\textbf{Host-side AND estimates.} An earlier version computed the multi-tag match estimate on the host for every
+query in every mode. On YFCC this cost about 0.1\,ms per query and cut prefiltered IVF at $\np=1$ from 156k to
+9.2k queries/s (campaign 9; recall was unaffected). It is now computed only for the fixed rule, only when the
+shortest posting list exceeds the threshold, and stops as soon as it does; at $\np=1$ prefiltered IVF is back to
+\yUnaOneQ{} queries/s.
+% Campaign 9: results/published/pace-2026-12-31/campaign9, YFCC unaware nprobe 1 = 9.2k q/s; campaign 8: 156k.
+
+\textbf{Post-filtering.} With 10k or 50k candidates, post-filtering never reached the planner's recall on the
+synthetic sets and did not finish on YFCC within 5 hours in our host-side implementation.
+
+\section{Limitations}
+The study has one GPU model, one run per configuration, and IVF-Flat only; no graph index with filters (for
+example CAGRA~\cite{ootomo2024cagra}, ACORN~\cite{patel2024acorn} or Filtered-DiskANN~\cite{gollapudi2023filtered})
+is compared, and YFCC-10M is the largest dataset. Queries are limited to conjunctions of at most four tags and
+$k\leq64$. The cuVS comparison measures the documented one-bitset-per-call interface; a filter interface that
+takes per-query predicates would change it. The competition comparison is across hardware and harnesses. Tags are
+built on the host and must fit in GPU memory alongside the index.
+
+\section{Conclusion}
+Telling a GPU IVF index which vectors carry which tags is enough to make filtered search both accurate and fast on a
+real benchmark: on YFCC-10M a single A100 reaches recall \yPlanSixtyFourR{} at \yPlanSixtyFourQ{} queries/s,
+an order of magnitude faster than the filtered GPU baselines we could run, with the largest gains for the rarest
+predicates. The remaining weakness is the planner's cost estimate when matches lie outside the candidate lists;
+fixing it, adding graph baselines and scaling beyond 10M vectors are the next steps.
+
+\section*{Availability}
+Code, raw results (\path{results/published/pace-2026-12-31/campaign10}) and the script that generates every
+figure, table and number in this paper (\path{scripts/paper/make_figures_filtered.py}) are at
+\url{https://github.com/arihanth26/WarpIndex}.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+\end{document}

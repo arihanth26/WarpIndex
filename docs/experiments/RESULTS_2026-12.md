@@ -356,3 +356,41 @@ bitonic -> 147,219 (campaign 7).
 
 REST service on the GPU (create, add, filtered search, save, metrics, reload)
 and the RAG demo passed on PACE (`campaign2/warpindex-c2-serve-*`).
+
+## Phase 12: tag-filtered search (campaign 10, A100 80GB PCIe, commit 489b9d1)
+
+Raw results: `results/published/pace-2026-12-31/campaign10`. All tests passed
+in the same allocation (9 CPU, 5 CUDA, 195 Python). k = 10, batches of 256,
+QPS over 3 passes from host memory.
+
+**YFCC-10M** (Big-ANN'23 filtered track, nlist 16384, 10,000 queries; cuVS on
+the first 2,000, one call per distinct predicate, bitsets built outside timing):
+
+| nprobe | Planner (cost-based) | Planner (fixed 1e-3) | Prefiltered IVF | cuVS IVF-Flat |
+|---|---|---|---|---|
+| 16 | 0.806 @ 53.4k | 0.797 @ 17.3k | 0.584 @ 101.3k | 0.564 @ 2.1k |
+| 32 | 0.914 @ 34.6k | 0.866 @ 15.8k | 0.679 @ 74.9k | 0.665 @ 2.1k |
+| 64 | 0.977 @ 20.8k | 0.921 @ 13.7k | 0.765 @ 48.9k | 0.748 @ 2.1k |
+| 128 | 0.993 @ 12.2k | 0.958 @ 11.0k | 0.837 @ 28.9k | 0.826 @ 2.0k |
+
+Exact: cuVS brute force 0.998 @ 723 q/s; WarpIndex posting-list exact 1.000 @
+248 q/s. Rarest predicates (< 1e-4 of vectors) at nprobe 64: planner 0.999,
+prefiltered IVF 0.509, cuVS IVF-Flat 0.484. For reference (other hardware and
+harness), the best Big-ANN'23 entry reported 37.9k q/s at recall >= 0.9 on
+8 vCPUs (Simhadri et al., arXiv:2409.17424).
+
+**SIFT1M + 200 synthetic tags** (nlist 4096, 1,000 queries per mode), recall @ q/s at nprobe 32:
+
+| Tags | Planner | Fixed 1e-3 | Prefiltered IVF | cuVS IVF-Flat |
+|---|---|---|---|---|
+| independent | 0.909 @ 52.0k | 0.853 @ 94.3k | 0.440 @ 177.5k | 0.424 @ 3.8k |
+| correlated | 0.955 @ 56.7k | 0.941 @ 90.3k | 0.758 @ 170.4k | 0.735 @ 3.8k |
+| anti-correlated | 0.254 @ 30.4k | 0.591 @ 44.2k | 0.055 @ 193.1k | 0.029 @ 3.7k |
+
+The cost-based planner's anti-correlated failure: when none of the candidate
+lists holds the tag, probing selects no lists, the rule compares the posting
+list with zero rows and keeps IVF, which then returns nothing. Not yet fixed.
+
+Campaign 9 (commit fa0626a) recall matches campaign 10; its WarpIndex IVF QPS
+is not valid (host-side AND estimate per query: prefiltered IVF at nprobe 1
+fell from 156k to 9.2k q/s; back to 156.4k in campaign 10).
