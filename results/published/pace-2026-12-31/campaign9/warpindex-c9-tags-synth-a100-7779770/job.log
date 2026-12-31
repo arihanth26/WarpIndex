@@ -1,0 +1,4 @@
+[03:50:07] environment captured in /home/hice1/mjadhav6/scratch/WarpIndex-c9/results/pace/warpindex-c9-tags-synth-a100-7779770/environment
+[03:50:07] BEGIN 1_exp_tags: python -m benchmarks.experiments.exp_tags --out /home/hice1/mjadhav6/scratch/WarpIndex-c9/results/pace/warpindex-c9-tags-synth-a100-7779770/exp --device cuda:0 --dataset synthetic --base sift-128-euclidean
+[04:05:52] END 1_exp_tags: exit 0
+[04:05:52] experiments status: 0 (results in /home/hice1/mjadhav6/scratch/WarpIndex-c9/results/pace/warpindex-c9-tags-synth-a100-7779770/exp)

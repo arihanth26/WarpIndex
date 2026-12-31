@@ -1170,8 +1170,12 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
       if (best < 0) continue;  // no tags in this query: unfiltered by tags
       // Match estimate for the AND: sum over lists of the smallest per-list
       // tag count (exact for one tag, an upper bound for several).
+      // Only the fixed-threshold planner needs it, and only when the shortest
+      // posting list is above the threshold: computing it for every query cost
+      // about 0.1 ms per query on YFCC (campaign 9), slowing every mode.
       std::int64_t est_and = est;
-      if (t.size() > 1 && est > 0) {
+      const bool fixed = params.tag_exact_fraction > 0.0 && params.tag_exact_fraction < 1.0;
+      if (fixed && t.size() > 1 && est > 0 && static_cast<double>(est) > limit) {
         est_and = 0;
         const std::size_t b0 = static_cast<std::size_t>(im.h_tlc_ptr[static_cast<std::size_t>(best)]);
         const std::size_t e0 = static_cast<std::size_t>(im.h_tlc_ptr[static_cast<std::size_t>(best) + 1]);
@@ -1181,6 +1185,7 @@ SearchResult GpuIvfFlatIndex::search(MatrixView queries, const SearchParams& par
             if (other != best && c > 0) c = std::min(c, im.tag_list_count(other, im.h_tlc_list[j]));
           }
           est_and += c;
+          if (static_cast<double>(est_and) > limit) break;  // above the threshold: IVF either way
         }
       }
       ex_beg[q] = est > 0 ? im.h_post_ptr[static_cast<std::size_t>(best)] : 0;
